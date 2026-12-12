@@ -1,4 +1,4 @@
-# Usage: ./Setup.ps1 [Qt|OpenSSL|FFmpeg|Libzip|OpenAL|VisualStudio|CppGen|Release] [x64|x86]
+# Usage: ./Setup.ps1 [Qt|OpenSSL|FFmpeg|Libzip|OpenAL|VisualStudio|CppGen|Release] [x64|x86] [Default|D3D11|OpenGL]
 #   Qt|OpenSSL|FFmpeg|Libzip|OpenAL:
 #       Unzips or downloads external libraries into DEV_DIR, then builds them
 #   VisualStudio:
@@ -9,10 +9,13 @@
 #       Creates a release build and install folder for publishing
 #   x64|x86:
 #       Sets the target architecture, defaults to system architecture
+#   Default|D3D11|OpenGL:
+#       Selects the Windows renderer for VisualStudio or Release, defaults to D3D11
 
 param(
     [Parameter(Position = 0)][string] $Action = "Qt",
-    [Parameter(Position = 1)][string] $Architecture
+    [Parameter(Position = 1)][string] $Architecture,
+    [Parameter(Position = 2)][string] $Renderer = "Default"
 )
 
 $ErrorActionPreference = "Stop"
@@ -20,6 +23,16 @@ Set-StrictMode -Version Latest
 
 if (-not $Architecture) {
     $Architecture = if ([Environment]::Is64BitOperatingSystem) { "x64" } else { "x86" }
+}
+
+$rendererKey = $Renderer.ToLowerInvariant()
+if ($rendererKey -notin @("default", "d3d11", "opengl")) {
+    throw "Unknown renderer '$Renderer'. Use Default, D3D11 or OpenGL."
+}
+
+$cmakeRendererArguments = @("-DMINEIMATOR_USE_OPENGL_RENDERER=OFF")
+if ($rendererKey -eq "opengl") {
+    $cmakeRendererArguments = @("-DMINEIMATOR_USE_OPENGL_RENDERER=ON")
 }
 
 $jobs = 8 # Parallel threads when building
@@ -685,7 +698,8 @@ switch ($actionKey) {
         Ensure-GeneratedSources
         & $cmake `
             -S $cppProjectDirectory -B $buildVsDirectory `
-            -G $cmakeGenerator -A $cmakeArchitecture
+            -G $cmakeGenerator -A $cmakeArchitecture `
+            $cmakeRendererArguments
         if ($LASTEXITCODE -ne 0) {
             throw "Visual Studio generation failed for $($cmakeArchitecture)."
         }
@@ -707,7 +721,8 @@ switch ($actionKey) {
         Ensure-GeneratedSources
         & $cmake `
             -S $cppProjectDirectory -B $buildReleaseDirectory `
-            -G $cmakeGenerator -A $cmakeArchitecture
+            -G $cmakeGenerator -A $cmakeArchitecture `
+            $cmakeRendererArguments
         if ($LASTEXITCODE -ne 0) {
             throw "Release build generation failed for $($cmakeArchitecture)."
         }

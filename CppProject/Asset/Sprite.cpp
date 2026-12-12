@@ -13,6 +13,7 @@ namespace CppProject
 	{
 		allSprites.append(this);
 		size = other->size;
+		connectedTextures = other->connectedTextures;
 		origin = other->origin;
 		
 		for (Frame* frame : other->frames)
@@ -51,6 +52,17 @@ namespace CppProject
 		image.convertTo(QImage::Format_RGBA8888);
 		size = image.size();
 		frames.append(new Frame(image, false));
+	}
+
+	// Retains the decoded tile image after the temporary resource-pack extraction has been removed.
+	Sprite::Sprite(const QImage& image, QPoint origin) : Asset(ID_Sprite)
+	{
+		allSprites.append(this);
+		this->origin = origin;
+		useTexturePage = false;
+		size = image.size();
+		// QImage decoders often return BGRA storage; native texture uploads require explicit RGBA bytes.
+		frames.append(new Frame(image.convertToFormat(QImage::Format_RGBA8888), false));
 	}
 
 	Sprite::Sprite(Surface* surface, QPoint origin) : Asset(ID_Sprite)
@@ -102,6 +114,17 @@ namespace CppProject
 			return frame->pageLoc->page->image.pixelColor(frame->pageLoc->rect.topLeft() + point);
 		else // Pixel from image
 			return frame->image.pixelColor(point);
+	}
+
+	// Obtains one complete frame without requiring a graphics readback for ordinary texture sprites.
+	QImage Sprite::GetImage(IntType index) const
+	{
+		if (index < 0 || index >= frames.size())
+		{
+			return {};
+		}
+		const Frame* frame = frames[index];
+		return frame->pageLoc ? frame->pageLoc->page->image.copy(frame->pageLoc->rect) : frame->image;
 	}
 
 	Sprite::Frame::Frame(QImage image, bool toPage) : image(image)

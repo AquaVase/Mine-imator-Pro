@@ -3,8 +3,21 @@
 
 function render_world_sky_clouds()
 {
+	// Pack volumetric clouds replace native cloud geometry in all preview/export passes.
+	if (!shaderpack_has_native_clouds())
+	{
+		return 0
+	}
+
 	if (!background_sky_clouds_show || !render_background || render_mode = e_render_mode.DEPTH_NO_SKY)
 		return 0
+
+	// Closed cells have outward winding. Keep both sides for the fading layer.
+	render_set_culling(background_sky_clouds_mode != "faded")
+	gpu_set_zwriteenable(true)
+	var previous_alpha_hash = render_alpha_hash
+	render_alpha_hash = false
+	render_set_uniform_int("uAlphaHash", 0)
 	
 	if (render_mode = e_render_mode.SCENE_TEST || render_mode = e_render_mode.AO_MASK)
 		render_set_uniform_color("uReplaceColor", c_black, 1)
@@ -38,6 +51,12 @@ function render_world_sky_clouds()
 	
 	for (var i = 0; i < array_length(background_sky_clouds_vbuffer_pos); i++)
 		vbuffer_render(background_sky_clouds_vbuffer, background_sky_clouds_vbuffer_pos[i])
+
+	// Restore the world defaults before positive-depth objects are rendered.
+	render_set_culling(true)
+	gpu_set_zwriteenable(true)
+	render_alpha_hash = previous_alpha_hash
+	render_set_uniform_int("uAlphaHash", render_alpha_hash)
 	
 	// Reset
 	render_set_uniform_int("uIsSky", 0)

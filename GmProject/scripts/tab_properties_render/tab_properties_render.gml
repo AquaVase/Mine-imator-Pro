@@ -13,6 +13,16 @@ function tab_properties_render()
 	tab_control_menu()
 	draw_button_menu("projectrendersettings", e_menu.LIST, dx, dy, dw, 24, project_render_settings, text, action_project_render_settings)
 	tab_next()
+
+	// OptiFine-compatible shader pack
+	tab_control_menu()
+	var shaderpack_label = project_shaderpack_path
+	if (shaderpack_label = "")
+		shaderpack_label = "Load shader pack"
+	else
+		shaderpack_label = filename_name(shaderpack_label)
+	draw_button_menu("shaderpack", e_menu.LIST, dx, dy, dw, 24, project_shaderpack_path, shaderpack_label, action_project_shaderpack)
+	tab_next()
 	
 	if (project_render_settings != "")
 		return 0
@@ -284,6 +294,10 @@ function tab_properties_render()
 		// Opaque leaves
 		tab_control_switch()
 		draw_switch("renderopaqueleaves", dx, dy, project_render_opaque_leaves, action_project_render_opaque_leaves)
+		tab_next()
+		tab_control_switch()
+		draw_switch("rendersmartleaves", dx, dy, project_render_smart_leaves, action_project_render_smart_leaves,
+			"rendersmartleaveshelp", project_render_opaque_leaves)
 		tab_next()
 		
 		// Liquid waves

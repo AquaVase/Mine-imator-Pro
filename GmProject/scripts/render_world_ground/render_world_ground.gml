@@ -57,7 +57,9 @@ function render_world_ground()
 	var xo, yo;
 	xo = (cam_from[X] div 16) * 16
 	yo = (cam_from[Y] div 16) * 16
+	shaderpack_set_water(iswater)
 	vbuffer_render(background_ground_vbuffer, point3D(xo, yo, 0))
+	shaderpack_set_water(false)
 	
 	// Reset
 	render_set_uniform_int("uIsGround", 0)

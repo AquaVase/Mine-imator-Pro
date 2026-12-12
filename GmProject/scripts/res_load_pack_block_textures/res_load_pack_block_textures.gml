@@ -32,12 +32,13 @@ function res_load_pack_block_textures()
 		ds_list_destroy(block_sheet_ani_depth_list)
 	
 	// Create new
-	res_load_pack_block_sheet("diffuse", "") // Diffuse
+	var fixed_tiles = ctm_read_fixed_block_tiles(load_assets_dir);
+	res_load_pack_block_sheet("diffuse", "", fixed_tiles)
 	
 	if (id != mc_res)
 	{
-		res_load_pack_block_sheet("material", "_s") // Material
-		res_load_pack_block_sheet("normal", "_n") // Normal map
+		res_load_pack_block_sheet("material", "_s", fixed_tiles)
+		res_load_pack_block_sheet("normal", "_n", fixed_tiles)
 	}
 	else
 	{
@@ -52,5 +53,7 @@ function res_load_pack_block_textures()
 			block_sheet_ani_tex_normal[f] = texture_duplicate(spr_default_normal)
 	}
 	
+	ctm_attach_pack(block_sheet_texture, block_sheet_texture_material, block_sheet_tex_normal, load_assets_dir)
+	ds_map_destroy(fixed_tiles)
 	log("Block textures all", "done")
 }

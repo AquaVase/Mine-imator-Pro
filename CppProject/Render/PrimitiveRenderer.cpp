@@ -100,7 +100,7 @@ namespace CppProject
 		currentIndex++;
 	}
 
-	void PrimitiveRenderer::SubmitBatch()
+	void PrimitiveRenderer::SubmitBatch(BoolType useSurfaceProjection)
 	{
 		if (!vertices.Size() || !GFX->shader || !GFX->shader->IsLoaded())
 			return;
@@ -213,7 +213,10 @@ namespace CppProject
 	#endif
 
 		// Submit
-		GFX->shader->SubmitMatrix(Shader::MVP, GFX->surface->ortho, true);
+		if (useSurfaceProjection)
+		{
+			GFX->shader->SubmitMatrix(Shader::MVP, GFX->surface->ortho, true);
+		}
 		GFX->shader->SubmitVertices(renderMode, indices.Size());
 
 	#if API_D3D11

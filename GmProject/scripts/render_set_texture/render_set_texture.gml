@@ -5,6 +5,12 @@
 
 function render_set_texture(tex, type = "")
 {
+	// Keep material maps even when the native color shader has optimized their samplers out.
+	if (shaderpack_is_loaded() && (type = "Normal" || type = "Material"))
+	{
+		shaderpack_set_material_texture(tex, type, shader_texture_surface, shader_texture_filter_linear)
+	}
+
 	var sampler, scalex, scaley;
 	sampler = render_shader_obj.sampler_map[?"uTexture" + type]
 	scalex = 1

@@ -9,6 +9,8 @@
 #include <QOpenGLFunctions_4_3_Core>
 #endif
 #include <QVector4D>
+#include <QVector2D>
+#include <QVector3D>
 
 // Maximum allowed size of batch buffer in bytes
 #if API_D3D11
@@ -31,11 +33,28 @@ namespace CppProject
 		enum RenderMode : int;
 
 		Shader(QString name, IntType subAssetId);
-		Shader(QString name, VertexFormat format, BoolType useBatching = false);
+		// Creates a renderer shader and optionally skips loading its built-in asset files.
+		Shader(QString name, VertexFormat format, BoolType useBatching = false, BoolType loadAsset = true);
+		~Shader();
 
 		// Loads the vertex & fragment shader from filesystem or memory.
 		void Load(BoolType useCache = true);
 		void LoadCode(QString vsCode, QString fsCode, BoolType useCache);
+		// Loads pack vertex/fragment and optional geometry code, preserving directive order and reporting loadError.
+		void LoadPackCode(QString vsCode, QString fsCode, BoolType isGeometry = false, QString geometryCode = QString());
+	#if API_OPENGL
+		// Compiles one compute stage and reflects uniforms/dispatch declarations using the active GL 4.3 context.
+		void LoadComputeCode(QString source);
+		// Binds one reflected sampler's texture/filter state for either graphics or compute execution.
+		void SubmitOpenGLSampler(IntType samplerIndex);
+		// Dispatches a loaded compute stage using its fixed groups or output-relative scale; reports invalid dimensions.
+		bool DispatchCompute(QSize sceneSize, QString& error);
+	#endif
+		// Logical color attachment for each shader-pack output location; -1 disables writing.
+		QVector<int> packOutputAttachments;
+		QVector<int> packImageAttachments;
+		// Driver compilation/link/reflection details from the latest load attempt.
+		QString loadError;
 		void LoadCodeCommon(QString& code);
 
 		// Returns whether the shader is successfully loaded.
@@ -64,6 +83,11 @@ namespace CppProject
 		inline void SubmitVec4(IntType index, const VecType& vec) { SubmitVec4(index, vec.x, vec.y, vec.z, vec.z); }
 		void SubmitMat4(IntType index, const Matrix& matrix);
 		void SubmitMat4Array(IntType index, ArrType arr);
+	#if API_OPENGL
+		// Binds a raw OpenGL texture ID without resolving it as a Mine-imator asset.
+		void SubmitOpenGLTexture(StringType samplerName, IntType textureId,
+			GLenum target = GL_TEXTURE_2D, bool preserveParameters = false, GLenum minFilterOverride = 0);
+	#endif
 
 		// Submits an QOpenGLTexture/TexturePageLocation ID to a sampler with the given index.
 		// Returns the UV rectangle to transform vertices by if getUvRect is enabled, otherwise this is done in the shader.
@@ -140,6 +164,18 @@ namespace CppProject
 
 		// Whether batching is supported for objects (requires Direct3D 11/OpenGL 4.3+)
 		BoolType useBatching = false;
+		BoolType loadFromAssets = true;
+		// Whether shader-pack preprocessor directives must retain their source order.
+		BoolType preserveShaderDirectives = false;
+		// Whether texture inputs use native GLSL coordinates instead of GameMaker atlases.
+		BoolType usesRawTextures = false;
+		BoolType usesPackGeometry = false;
+		BoolType usesPackCompute = false;
+		bool hasFixedComputeGroups = false;
+		QVector3D computeGroups;
+		QVector3D computeLocalSize;
+		QVector2D computeRenderScale = QVector2D(1.0f, 1.0f);
+		QString packGeometrySource;
 
 		// Buffer info
 		char* batchBufferData = nullptr;
@@ -178,6 +214,10 @@ namespace CppProject
 			BoolType changed = false;
 		#if API_OPENGL
 			IntType glLocation = -1;
+			GLenum textureTarget = GL_TEXTURE_2D;
+			bool hasCustomParameters = false;
+			GLenum minFilterOverride = 0;
+			GLuint glSamplerObject = 0;
 		#endif
 		};
 		SamplerState samplerState[32];

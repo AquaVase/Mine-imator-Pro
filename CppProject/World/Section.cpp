@@ -461,6 +461,8 @@ namespace CppProject
 					if (obj_block* block = Builder::filteredMcBlockIdObjMap.value(id, nullptr))
 					{
 						BuilderState state = { (uint16_t)block->block_id, 0, World::filteredMcBlockIdWaterloggedMap.value(id, false) };
+						ConnectedTextureRules::BlockState sourceState;
+						sourceState.name = ConnectedTextureRules::BlockName(id.QStr());
 						ArrType vars = Builder::mcBlockIdStateVarsMap.value(id, ArrType());
 
 						if (entry && entry->HasKey(propertiesName)) // Parse properties
@@ -474,6 +476,7 @@ namespace CppProject
 								{
 									StringType name = propIt.key();
 									StringType value = ((NbtString*)propIt.value())->value;
+									sourceState.properties.insert(name.QStr(), value.QStr());
 									IntType i = 0;
 									for (i = 0; i < vars.Size(); i += 2)
 										if (vars.Value(i) == name)
@@ -491,6 +494,8 @@ namespace CppProject
 						if (vars.Size()) // Array to id
 							state.stateId = block_get_state_id(block->id, vars);
 
+						builder.sourceStates.append(sourceState);
+						state.sourceState = static_cast<quint32>(builder.sourceStates.size());
 						builder.palette.Append(state);
 						paletteHasTimeline.append(block->timeline);
 						return;
@@ -740,8 +745,11 @@ namespace CppProject
 		for (index = builder.palette.Size() - 1; index >= 0; index--)
 		{
 			const BuilderState& entry = builder.palette.Value(index);
-			if (entry.blockId == state.blockId && entry.stateId == state.stateId && entry.waterlogged == state.waterlogged)
+			if (entry.blockId == state.blockId && entry.stateId == state.stateId && entry.waterlogged == state.waterlogged &&
+				entry.sourceState == state.sourceState)
+			{
 				break;
+			}
 		}
 
 		// Add new

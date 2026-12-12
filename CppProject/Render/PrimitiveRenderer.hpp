@@ -19,8 +19,8 @@ namespace CppProject
 		// Adds a new vertex.
 		void Add(PrimitiveVertex vertex);
 
-		// Submits all the queued primitive shapes to the GPU.
-		void SubmitBatch();
+		// Submits queued shapes; optionally retains the shader's projection for normalized pack quads.
+		void SubmitBatch(BoolType useSurfaceProjection = true);
 
 		// Returns the primitive shader.
 		static Shader* GetShader() { return prShader; }

@@ -110,7 +110,15 @@ function block_generate_liquid(waterlogged = false)
 	if ((matchxp || solidxp) && (matchxn || solidxn) && 
 		(matchyp || solidyp) && (matchyn || solidyn) && 
 		matchzp && (matchzn || solidzn))
+	{
+		// A submerged camera can occupy water with no visible fluid faces.
+		if (block_current.name = "water")
+		{
+			builder_add_water_cell(mc_builder.vbuffer[e_block_depth.DEPTH2, e_block_vbuffer.WATER], threadid,
+				build_pos_x, build_pos_y, build_pos_z, block_size, block_size, block_size, block_size)
+		}
 		return 0
+	}
 	
 	// Find texture and buffers to use
 	var slot, dep, vbuf, sheetwidth, sheetheight;
@@ -342,6 +350,13 @@ function block_generate_liquid(waterlogged = false)
 			topangle = 270
 	}
 	
+	// Retain the same surface profile for the shader pack's camera water state.
+	if (block_current.name = "water")
+	{
+		builder_add_water_cell(mc_builder.vbuffer[e_block_depth.DEPTH2, e_block_vbuffer.WATER], threadid,
+			build_pos_x, build_pos_y, build_pos_z, corner0z, corner1z, corner2z, corner3z)
+	}
+
 	// Texture coordinates (clockwise starting at top-left)
 	var sidetex0x, sidetex0y, sidetex1x, sidetex1y, sidetex2x, sidetex2y, sidetex3x, sidetex3y;
 	var cornerlefttex0x, cornerlefttex0y, cornerlefttex1x, cornerlefttex1y, cornerlefttex2x, cornerlefttex2y, cornerlefttex3x, cornerlefttex3y;

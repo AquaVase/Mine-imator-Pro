@@ -4,6 +4,7 @@
 #include "Asset/Shader.hpp"
 #include "Asset/VertexBuffer.hpp"
 #include "GraphicsApiHandler.hpp"
+#include "ShaderPackRenderer.hpp"
 
 namespace CppProject
 {
@@ -33,7 +34,8 @@ namespace CppProject
 		currentBatch->numObjects++;
 
 		bool submit = GFX->shader->SubmitObject();
-		if (!GFX->shader->useBatching ||
+		// Retained geometry records one transform/tint per draw instead of sharing a native SSBO batch.
+		if (ShaderPackRenderer::Instance().IsCapturingGeometry() || !GFX->shader->useBatching ||
 			submit ||
 			currentBatch->numObjects >= MAX_BATCH_OBJECTS ||
 			currentBatch->mesh.numIndices >= MAX_BATCH_INDICES)

@@ -5,6 +5,10 @@
 function block_render_model_generate(model)
 {
 	instance_activate_object(model)
+	var smart_leaf_faces = builder_get_smart_leaf_faces(id, model);
+	var render_back_face = smart_leaf_faces >= 0;
+	// Each bit identifies a face shared with an adjacent leaf of the same species.
+	var culled_face_mask = max(0, smart_leaf_faces);
 	
 	var offx, offy, offz;
 	offx = model.offset_x + block_pos_x
@@ -38,7 +42,8 @@ function block_render_model_generate(model)
 		}
 				
 		// X+
-		if (el.face_render_xp && !block_render_model_generate_face_cull(model, el, e_dir.EAST))
+		if (el.face_render_xp && (culled_face_mask & (1 << e_dir.EAST)) = 0 &&
+			!block_render_model_generate_face_cull(model, el, e_dir.EAST))
 		{
 			if (block_color = null)
 				block_vertex_rgb = el.face_texture_color_xp
@@ -50,11 +55,14 @@ function block_render_model_generate(model)
 			else
 				block_vbuffer_current = mc_builder.vbuffer[el.face_depth_xp, el.face_block_vbuffer_xp]
 					
-			builder_add_face(x2, y2, z2, x2, y1, z2, x2, y1, z1, x2, y2, z1, el.face_uv_xp_0_x, el.face_uv_xp_0_y, el.face_uv_xp_1_x, el.face_uv_xp_1_y, el.face_uv_xp_2_x, el.face_uv_xp_2_y, el.face_uv_xp_3_x, el.face_uv_xp_3_y, mat)
+			builder_add_face(x2, y2, z2, x2, y1, z2, x2, y1, z1, x2, y2, z1,
+				el.face_uv_xp_0_x, el.face_uv_xp_0_y, el.face_uv_xp_1_x, el.face_uv_xp_1_y,
+				el.face_uv_xp_2_x, el.face_uv_xp_2_y, el.face_uv_xp_3_x, el.face_uv_xp_3_y, mat, render_back_face, e_dir.EAST)
 		}
 				
 		// X-
-		if (el.face_render_xn && !block_render_model_generate_face_cull(model, el, e_dir.WEST))
+		if (el.face_render_xn && (culled_face_mask & (1 << e_dir.WEST)) = 0 &&
+			!block_render_model_generate_face_cull(model, el, e_dir.WEST))
 		{
 			if (block_color = null)
 				block_vertex_rgb = el.face_texture_color_xn
@@ -66,11 +74,14 @@ function block_render_model_generate(model)
 			else
 				block_vbuffer_current = mc_builder.vbuffer[el.face_depth_xn, el.face_block_vbuffer_xn]
 				
-			builder_add_face(x1, y1, z2, x1, y2, z2, x1, y2, z1, x1, y1, z1, el.face_uv_xn_0_x, el.face_uv_xn_0_y, el.face_uv_xn_1_x, el.face_uv_xn_1_y, el.face_uv_xn_2_x, el.face_uv_xn_2_y, el.face_uv_xn_3_x, el.face_uv_xn_3_y, mat)
+			builder_add_face(x1, y1, z2, x1, y2, z2, x1, y2, z1, x1, y1, z1,
+				el.face_uv_xn_0_x, el.face_uv_xn_0_y, el.face_uv_xn_1_x, el.face_uv_xn_1_y,
+				el.face_uv_xn_2_x, el.face_uv_xn_2_y, el.face_uv_xn_3_x, el.face_uv_xn_3_y, mat, render_back_face, e_dir.WEST)
 		}
 				
 		// Y+
-		if (el.face_render_yp && !block_render_model_generate_face_cull(model, el, e_dir.SOUTH))
+		if (el.face_render_yp && (culled_face_mask & (1 << e_dir.SOUTH)) = 0 &&
+			!block_render_model_generate_face_cull(model, el, e_dir.SOUTH))
 		{
 			if (block_color = null)
 				block_vertex_rgb = el.face_texture_color_yp
@@ -82,11 +93,14 @@ function block_render_model_generate(model)
 			else
 				block_vbuffer_current = mc_builder.vbuffer[el.face_depth_yp, el.face_block_vbuffer_yp]
 						
-			builder_add_face(x1, y2, z2, x2, y2, z2, x2, y2, z1, x1, y2, z1, el.face_uv_yp_0_x, el.face_uv_yp_0_y, el.face_uv_yp_1_x, el.face_uv_yp_1_y, el.face_uv_yp_2_x, el.face_uv_yp_2_y, el.face_uv_yp_3_x, el.face_uv_yp_3_y, mat)
+			builder_add_face(x1, y2, z2, x2, y2, z2, x2, y2, z1, x1, y2, z1,
+				el.face_uv_yp_0_x, el.face_uv_yp_0_y, el.face_uv_yp_1_x, el.face_uv_yp_1_y,
+				el.face_uv_yp_2_x, el.face_uv_yp_2_y, el.face_uv_yp_3_x, el.face_uv_yp_3_y, mat, render_back_face, e_dir.SOUTH)
 		}
 				
 		// Y-
-		if (el.face_render_yn && !block_render_model_generate_face_cull(model, el, e_dir.NORTH))
+		if (el.face_render_yn && (culled_face_mask & (1 << e_dir.NORTH)) = 0 &&
+			!block_render_model_generate_face_cull(model, el, e_dir.NORTH))
 		{
 			if (block_color = null)
 				block_vertex_rgb = el.face_texture_color_yn
@@ -98,11 +112,14 @@ function block_render_model_generate(model)
 			else
 				block_vbuffer_current = mc_builder.vbuffer[el.face_depth_yn, el.face_block_vbuffer_yn]
 						
-			builder_add_face(x2, y1, z2, x1, y1, z2, x1, y1, z1, x2, y1, z1, el.face_uv_yn_0_x, el.face_uv_yn_0_y, el.face_uv_yn_1_x, el.face_uv_yn_1_y, el.face_uv_yn_2_x, el.face_uv_yn_2_y, el.face_uv_yn_3_x, el.face_uv_yn_3_y, mat)
+			builder_add_face(x2, y1, z2, x1, y1, z2, x1, y1, z1, x2, y1, z1,
+				el.face_uv_yn_0_x, el.face_uv_yn_0_y, el.face_uv_yn_1_x, el.face_uv_yn_1_y,
+				el.face_uv_yn_2_x, el.face_uv_yn_2_y, el.face_uv_yn_3_x, el.face_uv_yn_3_y, mat, render_back_face, e_dir.NORTH)
 		}
 				
 		// Z+
-		if (el.face_render_zp && !block_render_model_generate_face_cull(model, el, e_dir.UP))
+		if (el.face_render_zp && (culled_face_mask & (1 << e_dir.UP)) = 0 &&
+			!block_render_model_generate_face_cull(model, el, e_dir.UP))
 		{
 			if (block_color = null)
 				block_vertex_rgb = el.face_texture_color_zp
@@ -114,11 +131,14 @@ function block_render_model_generate(model)
 			else
 				block_vbuffer_current = mc_builder.vbuffer[el.face_depth_zp, el.face_block_vbuffer_zp]
 					
-			builder_add_face(x1, y1, z2, x2, y1, z2, x2, y2, z2, x1, y2, z2, el.face_uv_zp_0_x, el.face_uv_zp_0_y, el.face_uv_zp_1_x, el.face_uv_zp_1_y, el.face_uv_zp_2_x, el.face_uv_zp_2_y, el.face_uv_zp_3_x, el.face_uv_zp_3_y, mat)
+			builder_add_face(x1, y1, z2, x2, y1, z2, x2, y2, z2, x1, y2, z2,
+				el.face_uv_zp_0_x, el.face_uv_zp_0_y, el.face_uv_zp_1_x, el.face_uv_zp_1_y,
+				el.face_uv_zp_2_x, el.face_uv_zp_2_y, el.face_uv_zp_3_x, el.face_uv_zp_3_y, mat, render_back_face, e_dir.UP)
 		}
 				
 		// Z-
-		if (el.face_render_zn && !block_render_model_generate_face_cull(model, el, e_dir.DOWN))
+		if (el.face_render_zn && (culled_face_mask & (1 << e_dir.DOWN)) = 0 &&
+			!block_render_model_generate_face_cull(model, el, e_dir.DOWN))
 		{
 			if (block_color = null)
 				block_vertex_rgb = el.face_texture_color_zn
@@ -130,7 +150,9 @@ function block_render_model_generate(model)
 			else
 				block_vbuffer_current = mc_builder.vbuffer[el.face_depth_zn, el.face_block_vbuffer_zn]
 						
-			builder_add_face(x1, y2, z1, x2, y2, z1, x2, y1, z1, x1, y1, z1, el.face_uv_zn_0_x, el.face_uv_zn_0_y, el.face_uv_zn_1_x, el.face_uv_zn_1_y, el.face_uv_zn_2_x, el.face_uv_zn_2_y, el.face_uv_zn_3_x, el.face_uv_zn_3_y, mat)
+			builder_add_face(x1, y2, z1, x2, y2, z1, x2, y1, z1, x1, y1, z1,
+				el.face_uv_zn_0_x, el.face_uv_zn_0_y, el.face_uv_zn_1_x, el.face_uv_zn_1_y,
+				el.face_uv_zn_2_x, el.face_uv_zn_2_y, el.face_uv_zn_3_x, el.face_uv_zn_3_y, mat, render_back_face, e_dir.DOWN)
 		}
 				
 		block_vertex_rgb = c_white

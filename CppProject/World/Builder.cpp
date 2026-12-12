@@ -4,14 +4,17 @@
 #include "Asset/VertexBuffer.hpp"
 #include "Asset/Buffer.hpp"
 #include "GZIP.hpp"
+#include <QScopeGuard>
+#include <memory>
 
 #define BLOCK_MESH_CACHE_ENABLED 1
-#define BLOCK_MESH_CACHE_FORMAT 2
+#define BLOCK_MESH_CACHE_FORMAT 7
 
 namespace CppProject
 {
 	Heap<Section*> Builder::sections;
 	WorldVec Builder::size, Builder::offset = { 0, 0, 0 }, Builder::sectionsDim;
+	WorldVec Builder::minecraftOrigin = {0, 0, 0};
 	IntType Builder::sectionsXY;
 	QHash<StringType, obj_block*> Builder::mcBlockIdObjMap, Builder::filteredMcBlockIdObjMap;
 	QHash<StringType, ArrType> Builder::mcBlockIdStateVarsMap;
@@ -33,6 +36,7 @@ namespace CppProject
 
 	void builder_create_buffers(Scope<obj_builder> self)
 	{
+		Builder::minecraftOrigin = {0, 0, 0};
 		// Get dimensions from given x/y/z size with offset
 		Builder::size = {
 			self->build_size_x,
@@ -410,6 +414,172 @@ namespace CppProject
 		};
 	}
 
+	// Returns the OptiFine-style culled-face mask for a leaf cube in the current builder, or -1 when ineligible.
+	IntType builder_get_smart_leaf_faces(IntType builderThreadId, IntType modelId)
+	{
+		const app* application = global::_app;
+		if (!application->project_render_smart_leaves.ToBool() || application->project_render_opaque_leaves.ToBool())
+		{
+			return -1;
+		}
+		const obj_builder_thread* thread = ObjTypeOpt(obj_builder_thread, builderThreadId);
+		if (!thread)
+		{
+			return -1;
+		}
+		const obj_block* block = ObjTypeOpt(obj_block, thread->block_current);
+		if (!block || block->type != "leaves")
+		{
+			return -1;
+		}
+		const obj_block_render_model* model = ObjType(obj_block_render_model, modelId);
+		if (model->element_amount != 1)
+		{
+			return -1;
+		}
+		const obj_block_render_element* element = ObjType(obj_block_render_element, model->element.Value(0));
+		bool isFullCube = !element->rotated && element->from_x == 0.0 && element->from_y == 0.0 && element->from_z == 0.0 &&
+			element->to_x == block_size_ && element->to_y == block_size_ && element->to_z == block_size_;
+		bool hasSixFaces = element->face_render_xp.ToBool() && element->face_render_xn.ToBool() &&
+			element->face_render_yp.ToBool() && element->face_render_yn.ToBool() &&
+			element->face_render_zp.ToBool() && element->face_render_zn.ToBool();
+		if (!isFullCube || !hasSixFaces)
+		{
+			return -1;
+		}
+		const WorldVec position(thread->build_pos_x, thread->build_pos_y, thread->build_pos_z);
+		const WorldVec offsets[e_dir_amount] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+		IntType culledFaces = 0;
+		for (IntType direction = 0; direction < e_dir_amount; direction++)
+		{
+			WorldVec adjacent = position + offsets[direction];
+			if (adjacent.x < 0 || adjacent.y < 0 || adjacent.z < 0 ||
+				adjacent.x >= thread->build_size_x || adjacent.y >= thread->build_size_y || adjacent.z >= thread->build_size_z)
+			{
+				continue;
+			}
+			const BuilderState& neighbor = Builder::GetSection(adjacent)->GetBuilderState(adjacent);
+			// Mine-imator groups all leaf species in one block object and stores the species as its state ID.
+			if (neighbor.blockId == block->block_id && neighbor.stateId == thread->block_state_id_current)
+			{
+				culledFaces |= IntType(1) << direction;
+			}
+		}
+		return culledFaces;
+	}
+
+#if defined(MINEIMATOR_SHADER_PACK_DIAGNOSTICS)
+	// Generates a leaf against matching and different neighbors and verifies both leaf modes' index counts.
+	bool Builder::CheckSmartLeaves(QString& error)
+	{
+		obj_block* leaves = mcBlockIdObjMap.value("oak_leaves");
+		if (!leaves || sections.Size() != 0)
+		{
+			error = "Smart Leaves requires loaded Minecraft assets and an idle scenery builder.";
+			return false;
+		}
+		app* application = global::_app;
+		obj_builder* builder = ObjType(obj_builder, global::mc_builder);
+		VarType originalSmartLeaves = application->project_render_smart_leaves;
+		VarType originalOpaqueLeaves = application->project_render_opaque_leaves;
+		ArrType originalBuffers = builder->vbuffer;
+		WorldVec originalOffset = offset;
+		auto restore = qScopeGuard([&]
+		{
+			application->project_render_smart_leaves = originalSmartLeaves;
+			application->project_render_opaque_leaves = originalOpaqueLeaves;
+			builder->vbuffer = originalBuffers;
+			sections.FreeData();
+			offset = originalOffset;
+		});
+		application->project_render_opaque_leaves = false;
+		application->project_render_smart_leaves = true;
+		offset = {0, 0, 0};
+		Section fixture({0, 0, 0}, {2, 1, 2});
+		sections.Alloc(1);
+		sections[0] = &fixture;
+		uint16_t oak = static_cast<uint16_t>(leaves->default_state_id);
+		uint16_t otherSpecies = (oak + 1) % static_cast<int>(leaves->state_id_amount);
+		uint16_t blockId = static_cast<uint16_t>(leaves->block_id);
+		fixture.builder.paletteIndices[0] = fixture.AddBuilderState({blockId, oak, false});
+		fixture.builder.paletteIndices[1] = fixture.AddBuilderState({blockId, oak, true});
+		fixture.builder.paletteIndices[2] = fixture.AddBuilderState({blockId, otherSpecies, false});
+		obj_builder_thread thread;
+		thread.threadid = 0;
+		thread.build_size_x = 2;
+		thread.build_size_y = 2;
+		thread.build_size_z = 1;
+		thread.block_current = leaves->id;
+		thread.block_state_id_current = oak;
+		Scope<obj_builder_thread> scope(&thread);
+		IntType modelIndex = block_set_leaves(scope);
+		IntType modelId = renderModels[modelIndex]->id;
+		// Runs the actual GML generator against the fixture and counts completed native indices.
+		auto countIndices = [&](bool useSmartLeaves)
+		{
+			application->project_render_smart_leaves = useSmartLeaves;
+			VertexBuffer buffer;
+			builder->vbuffer = ArrType();
+			for (IntType depth = 0; depth < e_block_depth_amount; depth++)
+			{
+				for (IntType layer = 0; layer < e_block_vbuffer_amount; layer++)
+				{
+					builder->vbuffer[depth][layer] = buffer.id;
+				}
+			}
+			block_render_model_generate(scope, modelId);
+			buffer.Complete();
+			if (useSmartLeaves)
+			{
+				if (buffer.ConnectedFaces().size() != 5)
+				{
+					error = "Smart Leaves did not preserve the five visible CTM faces.";
+					return IntType(-1);
+				}
+				const auto& face = buffer.ConnectedFaces().first();
+				bool hasMatchingSpecies = face.IsConnected(ConnectedTextureRules::Connect::Block, {1, 0, 0});
+				bool hasDifferentSpecies = face.IsConnected(ConnectedTextureRules::Connect::Block, {0, 0, 1});
+				bool hasDifferentWaterState = face.IsConnected(ConnectedTextureRules::Connect::State, {1, 0, 0});
+				if (!hasMatchingSpecies || hasDifferentSpecies || hasDifferentWaterState)
+				{
+					error = "CTM leaf connections confused species, native block objects, or waterlogged state.";
+					return IntType(-1);
+				}
+			}
+			return buffer.numIndices;
+		};
+		IntType smartIndices = countIndices(true);
+		IntType ordinaryIndices = countIndices(false);
+		if (smartIndices < 0 || ordinaryIndices < 0)
+		{
+			return false;
+		}
+		if (smartIndices != 5 * 12 || ordinaryIndices != 6 * 6)
+		{
+			error = "Smart Leaves generated unexpected scenery indices: " + QString::number(smartIndices) +
+				" with Smart Leaves and " + QString::number(ordinaryIndices) + " with ordinary leaves.";
+			return false;
+		}
+		return true;
+	}
+#endif
+
+	// Appends the supplied water heights to the scenery buffer's thread-local metadata.
+	void builder_add_water_cell(IntType bufferId, IntType threadId, IntType blockX, IntType blockY, IntType blockZ,
+		RealType northwest, RealType northeast, RealType southeast, RealType southwest)
+	{
+		VertexBuffer* buffer = FindVertexBuffer(bufferId);
+		if (buffer)
+		{
+			VertexBuffer::WaterCell cell;
+			cell.block = {static_cast<qint32>(blockX), static_cast<qint32>(blockY), static_cast<qint32>(blockZ)};
+			cell.heights = {static_cast<float>(northwest), static_cast<float>(northeast),
+				static_cast<float>(southeast), static_cast<float>(southwest)};
+			buffer->AddWaterCell(cell, threadId);
+		}
+	}
+
+	// Adds a transformed, textured quad to the active builder buffer, with an optional reverse winding.
 	void builder_add_face(Scope<obj_builder_thread> self,
 		RealType x1, RealType y1, RealType z1,
 		RealType x2, RealType y2, RealType z2,
@@ -419,7 +589,7 @@ namespace CppProject
 		RealType tx2, RealType ty2,
 		RealType tx3, RealType ty3,
 		RealType tx4, RealType ty4,
-		VarType transform)
+		VarType transform, BoolType renderBackFace, IntType direction)
 	{
 		// Apply matrix
 		if (transform.IsMatrix())
@@ -440,14 +610,16 @@ namespace CppProject
 		RealType ny = (x1 - x2) * (z3 - z2) - (z1 - z2) * (x3 - x2);
 		RealType nz = (y1 - y2) * (x3 - x2) - (x1 - x2) * (y3 - y2);
 
-		// Add face
-		FindVertexBuffer(self->block_vbuffer_current)->AddFace(
+		std::array<Vertex, 4> vertices = {
 			builder_create_vertex(self, x1, y1, z1, tx1, ty1, nx, ny, nz),
 			builder_create_vertex(self, x2, y2, z2, tx2, ty2, nx, ny, nz),
 			builder_create_vertex(self, x3, y3, z3, tx3, ty3, nx, ny, nz),
-			builder_create_vertex(self, x4, y4, z4, tx4, ty4, nx, ny, nz),
-			self->threadid
-		);
+			builder_create_vertex(self, x4, y4, z4, tx4, ty4, nx, ny, nz)
+		};
+		ConnectedTextureFace connectedFace;
+		bool hasConnectedFace = Builder::CaptureConnectedFace(*self.object, direction, vertices, connectedFace);
+		FindVertexBuffer(self->block_vbuffer_current)->AddFace(vertices[0], vertices[1], vertices[2], vertices[3],
+			self->threadid, renderBackFace, hasConnectedFace ? &connectedFace : nullptr);
 	}
 
 	void builder_add_triangle(Scope<obj_builder_thread> self,
@@ -538,6 +710,17 @@ namespace CppProject
 		return true;
 	}
 
+	// Returns the current effective leaf mode recorded in a scenery mesh cache header.
+	static uchar GetLeafCacheMode()
+	{
+		if (global::_app->project_render_opaque_leaves.ToBool())
+		{
+			return 1;
+		}
+		return global::_app->project_render_smart_leaves.ToBool() ? 2 : 0;
+	}
+
+	// Serializes the resource's scenery buffers and leaf mode to the specified cache file.
 	void res_save_block_cache(Scope<obj_resource> self, StringType filename)
 	{
 	#if !BLOCK_MESH_CACHE_ENABLED
@@ -562,6 +745,10 @@ namespace CppProject
 					if (VertexBuffer* buf = FindVertexBuffer(res->block_vbuffer.Value(d).Value(vb)))
 						for (Mesh<>* mesh : buf->meshes)
 						{
+							if (!buf->ConnectedFaces().isEmpty())
+							{
+								continue;
+							}
 							mesh->vertexData.FreeData();
 							mesh->indexData.FreeData();
 						}
@@ -576,6 +763,7 @@ namespace CppProject
 		// Save format
 		uchar format = BLOCK_MESH_CACHE_FORMAT;
 		out << format;
+		out << GetLeafCacheMode();
 
 		// Save size
 		out << (qint64)res->scenery_size.x;
@@ -586,6 +774,15 @@ namespace CppProject
 		for (IntType d = 0; d < e_block_depth_amount; d++)
 		for (IntType vb = 0; vb < e_block_vbuffer_amount; vb++)
 			FindVertexBuffer(res->block_vbuffer.Value(d).Value(vb))->Write(out);
+		IntType waterBufferId = res->block_vbuffer.Value(e_block_depth_DEPTH2).Value(e_block_vbuffer_WATER);
+		FindVertexBuffer(waterBufferId)->WriteWaterCells(out);
+		for (IntType depth = 0; depth < e_block_depth_amount; depth++)
+		{
+			for (IntType layer = 0; layer < e_block_vbuffer_amount; layer++)
+			{
+				FindVertexBuffer(res->block_vbuffer.Value(depth).Value(layer))->WriteConnectedFaces(out);
+			}
+		}
 
 		tmr.Print("Write block mesh cache");
 
@@ -609,6 +806,7 @@ namespace CppProject
 		thread->start();
 	}
 
+	// Loads the requested scenery cache only if its format and leaf mode match this project.
 	BoolType res_load_block_cache(Scope<obj_resource> self, StringType filename)
 	{
 	#if !BLOCK_MESH_CACHE_ENABLED
@@ -622,10 +820,32 @@ namespace CppProject
 		QDataStream in(&data, QIODevice::ReadOnly);
 
 		// Check format
-		uchar format;
+		uchar format = 0;
 		in >> format;
-		if (format != BLOCK_MESH_CACHE_FORMAT)
+		// Rebuild older caches once when their source is available, so changing packs also works in existing projects.
+		QString sourcePath = filename.QStr();
+		if (sourcePath.endsWith(".meshcache"))
+		{
+			sourcePath.chop(10);
+		}
+		if (format < BLOCK_MESH_CACHE_FORMAT && QFileInfo(sourcePath).isFile())
+		{
 			return false;
+		}
+		if (format == 3 || format == 4 || format == 5 || format == 6 || format == BLOCK_MESH_CACHE_FORMAT)
+		{
+			uchar leafMode = 0;
+			in >> leafMode;
+			if (in.status() != QDataStream::Ok || leafMode != GetLeafCacheMode())
+			{
+				return false;
+			}
+		}
+		else if (format != 2 || GetLeafCacheMode() == 2)
+		{
+			// Version 2 has no leaf mode. Preserve its existing use with legacy leaf settings.
+			return false;
+		}
 
 		// Load size
 		qint64 sizeX, sizeY, sizeZ;
@@ -634,12 +854,39 @@ namespace CppProject
 		in >> sizeZ;
 		self->scenery_size = { (RealType)sizeX, (RealType)sizeY, (RealType)sizeZ };
 
-		// Load vertex buffers
-		for (IntType d = 0; d < e_block_depth_amount; d++)
-		for (IntType vb = 0; vb < e_block_vbuffer_amount; vb++)
+		// Stage the buffers until the trailing water data has been read successfully.
+		std::array<std::unique_ptr<VertexBuffer>, e_block_depth_amount * e_block_vbuffer_amount> buffers;
+		for (auto& buffer : buffers)
 		{
-			vertex_delete_buffer(self->block_vbuffer[d][vb]);
-			self->block_vbuffer[d][vb] = (new VertexBuffer(in))->id;
+			buffer = std::make_unique<VertexBuffer>(in, format >= 5);
+			if (in.status() != QDataStream::Ok)
+			{
+				return false;
+			}
+		}
+		const IntType waterBufferIndex = e_block_depth_DEPTH2 * e_block_vbuffer_amount + e_block_vbuffer_WATER;
+		if (format >= 4 && !buffers[waterBufferIndex]->ReadWaterCells(in))
+		{
+			return false;
+		}
+		if (format >= 5)
+		{
+			for (auto& buffer : buffers)
+			{
+				if (!buffer->ReadConnectedFaces(in, format))
+				{
+					return false;
+				}
+			}
+		}
+		for (IntType depth = 0; depth < e_block_depth_amount; depth++)
+		{
+			for (IntType layer = 0; layer < e_block_vbuffer_amount; layer++)
+			{
+				IntType bufferIndex = depth * e_block_vbuffer_amount + layer;
+				vertex_delete_buffer(self->block_vbuffer[depth][layer]);
+				self->block_vbuffer[depth][layer] = buffers[bufferIndex].release()->id;
+			}
 		}
 
 		tmr.Print("Read block mesh cache");

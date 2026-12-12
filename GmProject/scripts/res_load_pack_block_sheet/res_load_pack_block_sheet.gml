@@ -1,6 +1,6 @@
-/// res_load_pack_block_sheet(type, suffix)
+/// Builds the requested block sheet channel using the fixed CTM tile paths when present.
 
-function res_load_pack_block_sheet(type, suffix)
+function res_load_pack_block_sheet(type, suffix, fixed_tiles)
 {
 	var blocksize, texlist, texanilist, surf, anisurf, fileslist;
 	blocksize = null
@@ -29,9 +29,16 @@ function res_load_pack_block_sheet(type, suffix)
 		name = string_replace(name, " noalpha", "")
 		fname = load_assets_dir + mc_textures_directory + name + suffix + ".png"
 		
-		// Look if legacy name exists
-		if (!file_exists_lib(fname) && !is_undefined(legacy_block_texture_name_map[?name]))
+		var fixed_tile = fixed_tiles[?name];
+		if (!is_undefined(fixed_tile))
+		{
+			// Use matching material and normal maps for the replacement when the pack supplies them.
+			fname = fixed_tile + suffix + ".png"
+		}
+		else if (!file_exists_lib(fname) && !is_undefined(legacy_block_texture_name_map[?name]))
+		{
 			fname = load_assets_dir + mc_textures_directory + legacy_block_texture_name_map[?name] + suffix + ".png"
+		}
 		
 		if (file_exists_lib(fname))
 		{

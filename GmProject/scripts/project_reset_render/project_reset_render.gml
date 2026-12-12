@@ -2,6 +2,8 @@
 
 function project_reset_render()
 {
+	project_shaderpack_path = ""
+	shaderpack_set_archive("")
 	project_render_samples = 24
 	project_render_distance = 30000
 	
@@ -52,6 +54,7 @@ function project_reset_render()
 	
 	project_bend_style = "blocky"
 	project_render_opaque_leaves = false
+	project_render_smart_leaves = false
 	project_render_liquid_animation = true
 	project_render_water_reflections = false
 	

@@ -392,13 +392,13 @@ namespace CppProject
 		QSurfaceFormat::setDefaultFormat(format);
 	}
 
-	void GraphicsApiHandler::Init()
+	void GraphicsApiHandler::Init(QOpenGLContext* renderContext)
 	{
 		if (isInitialized())
 			return;
 
 		// Find version
-		glContext = App->mainWindow->glWidget->context();
+		glContext = renderContext ? renderContext : App->mainWindow->glWidget->context();
 		glVersion = NumStr(glContext->format().version().first) + "." + NumStr(glContext->format().version().second);
 		DEBUG("OpenGL version: " + glVersion);
 
@@ -411,6 +411,8 @@ namespace CppProject
 		glEnable(GL_BLEND);
 		glFrontFace(GL_CW);
 		glDepthMask(true);
+		// Keep the cached state synchronized so the first depth-write change reaches GL.
+		depthMask = true;
 		glDepthFunc(GL_LEQUAL);
 		GL_CHECK_ERROR();
 
@@ -438,6 +440,7 @@ namespace CppProject
 
 		// Create off-screen surface
 		glOffScreenSurface = new QOffscreenSurface;
+		glOffScreenSurface->setFormat(glContext->format());
 		glOffScreenSurface->create();
 
 		// Map source/dest modes

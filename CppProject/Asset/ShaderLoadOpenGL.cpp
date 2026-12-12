@@ -5,11 +5,109 @@
 #include "Shader.hpp"
 #include "Render/GraphicsApiHandler.hpp"
 #include "Render/Vertex.hpp"
+#include "Render/ShaderPackRouting.hpp"
+#include "Render/ShaderPackGL.hpp"
+
+#include <QSet>
 
 namespace CppProject
 {
+	void Shader::LoadComputeCode(QString source)
+	{
+		loadError.clear();
+		deleteAndReset(program);
+		uniforms.clear();
+		uniformNameMap.clear();
+		samplerNameMap.clear();
+		numUniforms = 0;
+		numSamplers = 0;
+		packImageAttachments.clear();
+		usesRawTextures = true;
+		usesPackCompute = true;
+		useBatching = false;
+		if (!gl43Supported || !gl43Core)
+		{
+			loadError = "Shader-pack compute stages require OpenGL 4.3.";
+			return;
+		}
+		source = ShaderPackGL::PrepareComputeSource(source);
+		program = new QOpenGLShaderProgram;
+		if (!program->addShaderFromSourceCode(QOpenGLShader::Compute, source) || !program->link() || !program->bind())
+		{
+			loadError = "Compute compilation/linking: " + program->log();
+			loadError += ShaderPackGL::DescribeCompileErrorSource(source, program->log());
+			deleteAndReset(program);
+			return;
+		}
+		GLint storageBlocks = 0;
+		GLint uniformBlocks = 0;
+		gl43Core->glGetProgramInterfaceiv(program->programId(), GL_SHADER_STORAGE_BLOCK, GL_ACTIVE_RESOURCES, &storageBlocks);
+		GFX->glGetProgramiv(program->programId(), GL_ACTIVE_UNIFORM_BLOCKS, &uniformBlocks);
+		if (storageBlocks > 0 || uniformBlocks > 0)
+		{
+			loadError = "This compute stage requires custom storage/uniform buffers that are not available yet.";
+			deleteAndReset(program);
+			return;
+		}
+		QVector<ShaderPackUniform> reflectedUniforms;
+		if (!ShaderPackGL::ReflectUniforms(*program, reflectedUniforms, loadError, true))
+		{
+			deleteAndReset(program);
+			return;
+		}
+		for (const ShaderPackUniform& reflected : reflectedUniforms)
+		{
+			bool isImage = reflected.typeName.contains("image");
+			QString hostType = isImage ? "int" : reflected.typeName;
+			IntType index = AddUniform(reflected.name, hostType, true, reflected.arraySize > 1, reflected.arraySize);
+			uniforms[index].typeName = reflected.typeName;
+			uniforms[index].glLocation = program->uniformLocation(reflected.name);
+			if (isImage)
+			{
+				QRegularExpression imageName("^colorimg([0-9]+)$");
+				QRegularExpressionMatch match = imageName.match(reflected.name);
+				if (match.hasMatch())
+				{
+					int attachment = match.captured(1).toInt();
+					if (attachment >= 0 && attachment < ShaderPackRouting::AttachmentCount)
+					{
+						packImageAttachments.append(attachment);
+					}
+				}
+			}
+		}
+		for (const StringType& name : samplerNameMap.keys())
+		{
+			samplerState[samplerNameMap[name]].glLocation = uniforms[uniformNameMap[name]].glLocation;
+		}
+		GLint localSize[3] = {};
+		GLint groups[3] = {};
+		GLint hasFixedGroups = 0;
+		GLfloat renderScale[2] = {};
+		GFX->glGetProgramiv(program->programId(), GL_COMPUTE_WORK_GROUP_SIZE, localSize);
+		GFX->glGetUniformiv(program->programId(), program->uniformLocation("miPackDispatchSize"), groups);
+		GFX->glGetUniformiv(program->programId(), program->uniformLocation("miPackFixedDispatch"), &hasFixedGroups);
+		GFX->glGetUniformfv(program->programId(), program->uniformLocation("miPackDispatchScale"), renderScale);
+		hasFixedComputeGroups = hasFixedGroups != 0;
+		computeGroups = QVector3D(groups[0], groups[1], groups[2]);
+		computeLocalSize = QVector3D(localSize[0], localSize[1], localSize[2]);
+		computeRenderScale = QVector2D(renderScale[0], renderScale[1]);
+		program->release();
+	}
+
 	void Shader::LoadCode(QString vsCode, QString fsCode, BoolType useCache)
 	{
+		loadError.clear();
+		QVector<ShaderPackRouteCandidate> routeCandidates;
+		if (preserveShaderDirectives)
+		{
+			uniforms.clear();
+			uniformNameMap.clear();
+			samplerNameMap.clear();
+			numUniforms = 0;
+			numSamplers = 0;
+			routeCandidates = ShaderPackRouting::Instrument(fsCode);
+		}
 		// Batching requires SSBO (GL 4.3+ only)
 		if (!gl43Supported)
 			useBatching = false;
@@ -21,21 +119,51 @@ namespace CppProject
 		glSsboId = 0;
 
 		// Convert from GLES to GLSL for a given shader
-		auto processCode = [&](QString code, BoolType isVertex)
+		auto processCode = [&](QString code, BoolType isVertex, BoolType isGeometryStage = false)
 		{
 			QString header = "";
-
-			// Move preprocessor declarations to header
-			for (QString line : code.split("\n"))
+			if (preserveShaderDirectives && isVertex && usesPackGeometry)
 			{
-				if (line.startsWith("#"))
-				{
-					header = line + "\n" + header;
-					code.replace(line + "\n", "");
-				}
+				ShaderPackGL::PrepareGeometryVertex(code);
 			}
 
-			if (!isVertex)
+			// GameMaker shaders rely on reordered preprocessor directives; shader packs do not.
+			if (!preserveShaderDirectives)
+			{
+				for (QString line : code.split("\n"))
+				{
+					if (line.startsWith("#"))
+					{
+						header = line + "\n" + header;
+						code.replace(line + "\n", "");
+					}
+				}
+			}
+			else
+			{
+				QStringList sourceLines = code.split('\n');
+				QStringList remainingLines;
+				IntType conditionalDepth = 0;
+				for (const QString& line : sourceLines)
+				{
+					QString directive = line.trimmed();
+					if (conditionalDepth == 0 && directive.startsWith("#version"))
+						continue;
+					if (directive.startsWith("#endif"))
+						conditionalDepth = std::max<IntType>(0, conditionalDepth - 1);
+					if (conditionalDepth == 0 && directive.startsWith("#extension"))
+					{
+						header += line + "\n";
+						continue;
+					}
+					if (directive.startsWith("#if"))
+						conditionalDepth++;
+					remainingLines.append(line);
+				}
+				code = remainingLines.join('\n');
+			}
+
+			if (!isVertex && !isGeometryStage)
 			{
 				// Single rendertarget
 				if (code.contains("gl_FragColor"))
@@ -46,16 +174,71 @@ namespace CppProject
 				}
 				else // Multiple rendertargets
 				{
-					while (true)
+					// Sparse and spaced legacy indices must not stop discovery at the first gap.
+					QRegularExpression outputExpression("gl_FragData\\s*\\[\\s*(\\d+)\\s*\\]");
+					QRegularExpressionMatchIterator outputMatches = outputExpression.globalMatch(code);
+					QSet<int> declaredOutputs;
+					while (outputMatches.hasNext())
 					{
-						QString outNumStr = NumStr(numOutputs);
-						QString outData = "gl_FragData[" + outNumStr + "]";
-						if (!code.contains(outData))
-							break;
+						QRegularExpressionMatch outputMatch = outputMatches.next();
+						int outputIndex = outputMatch.captured(1).toInt();
+						QString outputIndexText = QString::number(outputIndex);
+						if (!declaredOutputs.contains(outputIndex))
+						{
+							header += "layout(location = " + outputIndexText + ") out vec4 out_FragData" + outputIndexText + ";\n";
+							declaredOutputs.insert(outputIndex);
+						}
+						numOutputs = std::max<IntType>(numOutputs, outputIndex + 1);
+					}
+					code.replace(outputExpression, "out_FragData\\1");
+				}
+			}
 
-						header += "layout(location = " + outNumStr + ") out vec4 out_FragData" + outNumStr + ";\n";
-						code.replace(outData, "out_FragData" + outNumStr);
-						numOutputs++;
+			if (preserveShaderDirectives)
+			{
+				ShaderPackGL::PrepareLegacyCode(code);
+				// Legacy pack fragment stages can use fixed-function matrices for reflection reconstruction.
+				if (!isVertex && !isGeometryStage)
+				{
+					code.replace(QRegularExpression("\\bgl_ModelViewMatrix\\b"), "_uMatrixMV");
+					code.replace(QRegularExpression("\\bgl_ProjectionMatrix\\b"), "_uMatrixP");
+					code.replace(QRegularExpression("\\bgl_ModelViewProjectionMatrix\\b"), "_uMatrixMVP");
+				}
+				if (isVertex && code.contains(QRegularExpression("\\bgl_FrontColor\\b")))
+				{
+					code.replace(QRegularExpression("\\bgl_FrontColor\\b"), "miPackFrontColor");
+					header += "out vec4 miPackFrontColor;\n";
+				}
+				if (!isVertex && !isGeometryStage && code.contains(QRegularExpression("\\bgl_Color\\b")))
+				{
+					code.replace(QRegularExpression("\\bgl_Color\\b"), "miPackFrontColor");
+					header += "in vec4 miPackFrontColor;\n";
+				}
+				if (!isVertex && !isGeometryStage && usesPackGeometry)
+				{
+					ShaderPackGL::PrepareGeometryFragment(code);
+				}
+				QRegularExpression fogCoordinate("\\bgl_FogFragCoord\\b");
+				if (code.contains(fogCoordinate))
+				{
+					code.replace(fogCoordinate, "miPackFogCoordinate");
+					header += isVertex ? "out float miPackFogCoordinate;\n" : "in float miPackFogCoordinate;\n";
+				}
+				QRegularExpression fogColor("\\bgl_Fog\\s*\\.\\s*color\\b");
+				if (code.contains(fogColor))
+				{
+					code.replace(fogColor, "miPackFogColor");
+					header += "uniform vec4 miPackFogColor;\n";
+				}
+				const QMap<QString, QString> fogFields = {{"start", "miPackFogStart"}, {"end", "miPackFogEnd"},
+					{"scale", "miPackFogScale"}, {"density", "miPackFogDensity"}};
+				for (auto field = fogFields.constBegin(); field != fogFields.constEnd(); ++field)
+				{
+					QRegularExpression expression("\\bgl_Fog\\s*\\.\\s*" + field.key() + "\\b");
+					if (code.contains(expression))
+					{
+						code.replace(expression, field.value());
+						header += "uniform float " + field.value() + ";\n";
 					}
 				}
 			}
@@ -79,10 +262,59 @@ namespace CppProject
 					"\treturn textureLod(s, uv, lod);\n"
 					"}\n\n";
 			}
+			if (preserveShaderDirectives && code.contains("texture2DLod("))
+			{
+				header += "#define texture2DLod(s, uv, lod) textureLod(s, uv, lod)\n";
+			}
+			if (preserveShaderDirectives && code.contains("shadow2D("))
+			{
+				header += "#define shadow2D(s, uv) vec4(texture(s, uv))\n";
+			}
+			if (preserveShaderDirectives && code.contains("shadow2DProj("))
+			{
+				header += "#define shadow2DProj(s, uv) vec4(textureProj(s, uv))\n";
+			}
+			if (preserveShaderDirectives && code.contains(QRegularExpression("\\bshadow2DLod\\s*\\(")))
+			{
+				header += "#define shadow2DLod(s, uv, lod) vec4(textureLod(s, uv, lod))\n";
+			}
 
 			// New keywords
 			code.replace("attribute", "in");
 			code.replace("varying", isVertex ? "out" : "in");
+			if (preserveShaderDirectives && (isVertex || isGeometryStage))
+			{
+				BoolType usesPosition = code.contains("gl_Vertex") || code.contains("ftransform");
+				BoolType usesTextureCoordinate = code.contains("gl_MultiTexCoord0") || code.contains("gl_TexCoord[0]");
+				BoolType usesColor = code.contains("gl_Color");
+
+				if (usesPosition && !code.contains("in_Position"))
+					header += "in vec3 in_Position;\n";
+				if (usesTextureCoordinate && !code.contains("in_TextureCoord"))
+					header += "in vec2 in_TextureCoord;\n";
+				if (usesColor && !code.contains("in_Colour"))
+					header += "in vec4 in_Colour;\n";
+
+				code.replace(QRegularExpression("\\bftransform\\s*\\(\\s*\\)"), "(_uMatrixMVP * vec4(in_Position, 1.0))");
+				code.replace(QRegularExpression("\\bgl_ModelViewProjectionMatrix\\b"), "_uMatrixMVP");
+				code.replace(QRegularExpression("\\bgl_ModelViewMatrix\\b"), "_uMatrixMV");
+				code.replace(QRegularExpression("\\bgl_ProjectionMatrix\\b"), "_uMatrixP");
+				code.replace(QRegularExpression("\\bgl_NormalMatrix\\b"), "mat3(_uMatrixMV)");
+				// Mine-imator has no fixed-function texture matrix, so use identity transforms.
+				code.replace(QRegularExpression("gl_TextureMatrix\\s*\\[\\s*\\d+\\s*\\]"), "mat4(1.0)");
+				code.replace(QRegularExpression("\\bgl_MultiTexCoord0\\b"), "vec4(in_TextureCoord, 0.0, 1.0)");
+				code.replace(QRegularExpression("\\bgl_MultiTexCoord1\\b"), "vec4(0.0, 0.0, 0.0, 1.0)");
+				code.replace(QRegularExpression("gl_TexCoord\\s*\\[\\s*0\\s*\\]"), "vec4(in_TextureCoord, 0.0, 1.0)");
+				code.replace(QRegularExpression("\\bgl_Vertex\\b"), "vec4(in_Position, 1.0)");
+				code.replace(QRegularExpression("\\bgl_Color\\b"), "in_Colour");
+			}
+			if (preserveShaderDirectives)
+			{
+				code.replace(QRegularExpression("\\btexture2DLod\\s*\\("), "textureLod(");
+				code.replace(QRegularExpression("\\btexture2DProj\\s*\\("), "textureProj(");
+				code.replace(QRegularExpression("\\bshadow2D\\s*\\("), "shadow2D(");
+				code.replace(QRegularExpression("\\bshadow2DProj\\s*\\("), "shadow2DProj(");
+			}
 
 			// Convert attributes (vertex)
 			if (isVertex && vertexFormat == VERTEX_BUFFER)
@@ -126,6 +358,11 @@ namespace CppProject
 		// Process Vertex & Fragment code
 		vsCode = processCode(vsCode, true);
 		fsCode = processCode(fsCode, false);
+		QString geometryCode;
+		if (!packGeometrySource.isEmpty())
+		{
+			geometryCode = processCode(packGeometrySource, false, true);
+		}
 
 		// Generate SSBO buffer statement
 		if (useBatching)
@@ -165,6 +402,10 @@ namespace CppProject
 		// Add defines
 		QString defines = "#version " + glslVersion + "\n";
 		defines += "#extension GL_ARB_explicit_attrib_location : enable\n";
+		if (preserveShaderDirectives)
+		{
+			defines += ShaderPackGL::CreateMacroHeader();
+		}
 
 		// Add UvRect & TexRepeat uniform
 		if (numSamplers > 0)
@@ -178,10 +419,16 @@ namespace CppProject
 		// Compile
 		vsCode = defines + vsCode;
 		fsCode = defines + fsCode;
+		if (!geometryCode.isEmpty())
+		{
+			geometryCode = defines + geometryCode;
+		}
 
 		program = new QOpenGLShaderProgram;
 		if (!program->addShaderFromSourceCode(QOpenGLShader::Vertex, vsCode))
 		{
+			loadError = "Vertex compilation: " + program->log();
+			loadError += ShaderPackGL::DescribeCompileErrorSource(vsCode, program->log());
 			WARNING("Loading " + name + " vertex shader failed\n\t" + program->log());
 			deleteAndReset(program);
 			return;
@@ -189,7 +436,17 @@ namespace CppProject
 
 		if (!program->addShaderFromSourceCode(QOpenGLShader::Fragment, fsCode))
 		{
+			loadError = "Fragment compilation: " + program->log();
+			loadError += ShaderPackGL::DescribeCompileErrorSource(fsCode, program->log());
 			WARNING("Loading " + name + " fragment shader failed\n\t" + program->log());
+			deleteAndReset(program);
+			return;
+		}
+
+		if (!geometryCode.isEmpty() && !program->addShaderFromSourceCode(QOpenGLShader::Geometry, geometryCode))
+		{
+			loadError = "Geometry compilation: " + program->log();
+			loadError += ShaderPackGL::DescribeCompileErrorSource(geometryCode, program->log());
 			deleteAndReset(program);
 			return;
 		}
@@ -197,6 +454,23 @@ namespace CppProject
 		// Find uniform locations
 		if (program->bind())
 		{
+			if (preserveShaderDirectives)
+			{
+				QVector<ShaderPackUniform> packUniforms;
+				QString reflectionError;
+				if (!ShaderPackGL::ReflectUniforms(*program, packUniforms, reflectionError))
+				{
+					loadError = reflectionError;
+					WARNING("Loading " + name + " failed: " + reflectionError);
+					deleteAndReset(program);
+					return;
+				}
+				for (const ShaderPackUniform& uniform : packUniforms)
+				{
+					AddUniform(uniform.name, uniform.typeName, true, uniform.arraySize > 1, uniform.arraySize);
+				}
+			}
+
 			for (IntType i = 0; i < numUniforms; i++)
 				if (uniforms[i].isStatic)
 					uniforms[i].glLocation = program->uniformLocation(uniforms[i].name);
@@ -213,9 +487,48 @@ namespace CppProject
 		}
 		else
 		{
+			loadError = "Program linking: " + program->log();
 			WARNING("Linking " + name + " shader failed\n\t" + program->log());
 			deleteAndReset(program);
 			return;
+		}
+
+		// Resolve the last active output declaration using the linked probe uniforms.
+		if (preserveShaderDirectives)
+		{
+			for (const ShaderPackRouteCandidate& candidate : routeCandidates)
+			{
+				if (program->uniformLocation(candidate.uniformName) < 0)
+				{
+					continue;
+				}
+				if (!candidate.error.isEmpty())
+				{
+					loadError = candidate.error;
+					WARNING("Loading " + name + " failed: " + candidate.error);
+					deleteAndReset(program);
+					return;
+				}
+				packOutputAttachments = candidate.attachments;
+			}
+			if (packOutputAttachments.isEmpty())
+			{
+				// Query linked outputs as well as legacy indices, so modern layout outputs work.
+				QRegularExpression outputDeclaration("\\bout\\s+\\w+\\s+(\\w+)\\s*;");
+				QRegularExpressionMatchIterator declarations = outputDeclaration.globalMatch(fsCode);
+				IntType linkedOutputCount = 1;
+				while (declarations.hasNext())
+				{
+					QString outputName = declarations.next().captured(1);
+					QByteArray outputNameUtf8 = outputName.toUtf8();
+					GLint outputLocation = GFX->glGetFragDataLocation(program->programId(), outputNameUtf8.constData());
+					linkedOutputCount = std::max<IntType>(linkedOutputCount, outputLocation + 1);
+				}
+				for (IntType outputIndex = 0; outputIndex < linkedOutputCount; outputIndex++)
+				{
+					packOutputAttachments.append(static_cast<int>(outputIndex));
+				}
+			}
 		}
 
 		// Store attribute locations

@@ -20,6 +20,8 @@ function project_save_background()
 		json_save_var("sky_moon_scale", background_sky_moon_scale)
 		
 		json_save_var("sky_time", background_sky_time)
+		json_save_var("rain_strength", background_rain_strength)
+		json_save_var("thunder_strength", background_thunder_strength)
 		json_save_var("sky_rotation", background_sky_rotation)
 		json_save_var("sunlight_strength", background_sunlight_strength)
 		json_save_var("sunlight_angle", background_sunlight_angle)

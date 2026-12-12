@@ -28,6 +28,8 @@ function project_load_background(map)
 	background_sky_moon_scale = value_get_real(map[?"sky_moon_scale"], background_sky_moon_scale)
 	
 	background_sky_time = value_get_real(map[?"sky_time"], background_sky_time)
+	background_rain_strength = clamp(value_get_real(map[?"rain_strength"], background_rain_strength), 0, 1)
+	background_thunder_strength = clamp(value_get_real(map[?"thunder_strength"], background_thunder_strength), 0, 1)
 	background_sky_rotation = value_get_real(map[?"sky_rotation"], background_sky_rotation)
 	background_sunlight_strength = value_get_real(map[?"sunlight_strength"], background_sunlight_strength)
 	

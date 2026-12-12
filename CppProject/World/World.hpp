@@ -2,6 +2,9 @@
 #include "Generated/Scripts.hpp"
 #include "FastVector.hpp"
 #include "Render/Mesh.hpp"
+#include "Asset/ConnectedTextureRules.hpp"
+#include <array>
+#include <memory>
 
 #define PREVIEW_ZNEAR 1.0
 #define PREVIEW_ZFAR 10000.0
@@ -47,6 +50,7 @@ namespace CppProject
 	struct Surface;
 	struct Texture;
 	struct VertexBuffer;
+	struct ConnectedTextureFace;
 
 	// World vector with integer x/y/z components.
 	struct WorldVec
@@ -162,6 +166,8 @@ namespace CppProject
 	{
 		uint16_t blockId = 0, stateId = 0;
 		BoolType waterlogged = false;
+		// One-based index into the owning section's sourceStates; keep this heap entry trivially copyable.
+		quint32 sourceState = 0;
 	};
 
 	// Stores info about a saved world.
@@ -306,6 +312,7 @@ namespace CppProject
 		Shader* shaderBoxResize = nullptr;
 		Shader* shaderPlayer = nullptr;
 		Surface* resizeSurface = nullptr;
+		Surface* shaderPackSurface = nullptr;
 
 		RealType flyMoveSpeed, flyLookSensitivity, flyFastMod, flySlowMod;
 
@@ -608,6 +615,7 @@ namespace CppProject
 			WorldVec pos, size;
 			IntType sizeXY, sizeTotal;
 			FastVector<BuilderState> palette;
+			QVector<ConnectedTextureRules::BlockState> sourceStates;
 			Heap<uint16_t> paletteIndices;
 			Heap<int16_t> renderModelIds;
 			FastVector<ArrType> renderModelMultipartIds;
@@ -621,11 +629,25 @@ namespace CppProject
 	// Handles scenery generation from an imported .schematic or world box.
 	struct Builder
 	{
+#if defined(MINEIMATOR_SHADER_PACK_DIAGNOSTICS)
+		// Checks the native scenery generator on adjacent leaf cubes using the loaded Minecraft assets.
+		static bool CheckSmartLeaves(QString& error);
+		// Selects the in-memory scenery shape used by native CTM diagnostics.
+		enum class ConnectedTextureFixture { Floor, Wall, Cross };
+		// Generates the requested loaded block/shape on two builder lanes and validates its CTM cache.
+		static std::unique_ptr<VertexBuffer> CreateConnectedTextureFixture(QString& error, const QString& blockName = "stone",
+			ConnectedTextureFixture layout = ConnectedTextureFixture::Floor);
+#endif
 		// Returns a builder section from the given builder coordinates.
 		static Section* GetSection(const WorldVec& pos);
+		// Captures one static face's world position and pack-independent neighborhood; false for other geometry.
+		static bool CaptureConnectedFace(const obj_builder_thread& thread, IntType direction,
+			const std::array<Vertex, 4>& vertices, ConnectedTextureFace& face);
 
 		static Heap<Section*> sections;
 		static WorldVec size, offset, sectionsDim;
+		// Absolute Minecraft XYZ origin of the imported selection, or zero for standalone schematics.
+		static WorldVec minecraftOrigin;
 		static IntType sectionsXY;
 		static QHash<StringType, obj_block*> mcBlockIdObjMap, filteredMcBlockIdObjMap;
 		static QHash<StringType, ArrType> mcBlockIdStateVarsMap;

@@ -45,6 +45,7 @@ function project_load_render(map)
 	
 	project_bend_style = value_get_string(map[?"bend_style"], project_bend_style)
 	project_render_opaque_leaves = value_get_real(map[?"opaque_leaves"], project_render_opaque_leaves)
+	project_render_smart_leaves = value_get_real(map[?"smart_leaves"], project_render_smart_leaves)
 	project_render_liquid_animation = value_get_real(map[?"liquid_animation"], project_render_liquid_animation)
 	project_render_water_reflections = value_get_real(map[?"water_reflections"], project_render_water_reflections)
 	
@@ -63,4 +64,7 @@ function project_load_render(map)
 	project_render_exposure = value_get_real(map[?"exposure"], project_render_exposure)
 	project_render_gamma = value_get_real(map[?"gamma"], project_render_gamma)
 	project_render_material_maps = value_get_real(map[?"material_maps"], project_render_material_maps)
+	project_shaderpack_path = value_get_string(map[?"shaderpack_path"], project_shaderpack_path)
+	if (project_shaderpack_path != "")
+		shaderpack_set_archive(project_shaderpack_path)
 }

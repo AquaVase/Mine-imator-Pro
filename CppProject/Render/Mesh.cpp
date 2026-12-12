@@ -1,6 +1,7 @@
 #include "Mesh.hpp"
 #include "Vertex.hpp"
 #include "World/World.hpp"
+#include "ShaderPackRenderer.hpp"
 
 namespace CppProject
 {
@@ -100,6 +101,7 @@ namespace CppProject
 	#else
 		glVertexBuffer->bind();
 		glIndexBuffer->bind();
+		ShaderPackRenderer::Instance().BindGeometryMesh(glVertexBuffer, glIndexBuffer, &bounds);
 	#endif
 	}
 
@@ -108,6 +110,7 @@ namespace CppProject
 	#if API_OPENGL
 		glVertexBuffer->release();
 		glIndexBuffer->release();
+		ShaderPackRenderer::Instance().BindGeometryMesh(nullptr, nullptr);
 	#endif
 	}
 

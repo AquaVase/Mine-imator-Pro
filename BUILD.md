@@ -33,6 +33,7 @@ To change the third-party source code location, set the `DEV_DIR` environment va
     3. To debug Qt types, install Qt Visual Studio Tools from Extensions > Manage Extensions **(recommended)**
         * Add `C:\Dev\Qt\5.15.19\install\bin\qmake.exe` to Tools > Options > Qt > Versions
     4. Run in Debug or RelWithDebInfo mode
+    * To use GLSL shader packs on Windows, generate the project with `.\Setup.ps1 VisualStudio x64 OpenGL`.
 8. GameMaker integration
     1. Scripts, shaders and sprites from the GameMaker project can be accessed in Visual Studio under Mine-imator > GmProject
     2. Changes to shader files are automatically detected during runtime and reloads them 
@@ -41,6 +42,7 @@ To change the third-party source code location, set the `DEV_DIR` environment va
     5. **Note**: Assets must still be added, removed, reorganized or renamed via the GameMaker IDE
 9. Generate Release build in `install\`
     * Run `.\Setup.ps1 Release`
+    * To build a release with GLSL shader-pack support, run `.\Setup.ps1 Release x64 OpenGL`.
 
 ## Building Mine-imator (Mac OS Intel)
 1. Open terminal (⌘+Space and type terminal)

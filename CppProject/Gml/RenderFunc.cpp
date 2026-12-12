@@ -9,6 +9,7 @@
 #include "Render/GLWidget.hpp"
 #include "Render/GraphicsApiHandler.hpp"
 #include "Render/PrimitiveRenderer.hpp"
+#include "Render/ShaderPackRenderer.hpp"
 #include "Render/VertexBufferRenderer.hpp"
 
 namespace CppProject
@@ -376,11 +377,13 @@ namespace CppProject
 		return (FindSurface(id) != nullptr);
 	}
 
+	// Releases a surface and any shader-pack scene inputs retained for that render target.
 	void surface_free(IntType id)
 	{
 		if (Surface* surf = FindSurface(id))
 		{
 			GFX->SubmitBatch();
+			ShaderPackRenderer::Instance().ReleaseScene(id);
 			delete surf;
 		}
 	}

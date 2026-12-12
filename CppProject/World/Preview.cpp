@@ -9,6 +9,7 @@
 #include "Generated/Scripts.hpp"
 #include "Render/GraphicsApiHandler.hpp"
 #include "Render/PrimitiveRenderer.hpp"
+#include "Render/ShaderPackRenderer.hpp"
 #include "Render/Texture.hpp"
 #include "Render/VertexBufferRenderer.hpp"
 
@@ -39,6 +40,7 @@ namespace CppProject
 
 		// Surface for resizing the selection box
 		resizeSurface = new Surface;
+		shaderPackSurface = new Surface;
 	}
 
 	void Preview::Reset()
@@ -318,6 +320,19 @@ namespace CppProject
 
 		gpu_set_texrepeat(true);
 		shader_reset();
+		if (shaderpack_is_loaded())
+		{
+			ShaderPackRenderer::Instance().BeginScene(surface->id, false);
+			ShaderPackRenderer::Instance().CaptureScene(PREVIEW_ZNEAR, PREVIEW_ZFAR,
+				camPos, Matrix::Identity(), 1.0, false);
+			shaderPackSurface->Resize(rect.size());
+			surface_set_target(shaderPackSurface->id);
+			draw_clear_alpha(0, 0);
+			draw_surface(surface->id, 0, 0);
+			surface_reset_target();
+			surface_set_target(surface->id);
+			shaderpack_apply(shaderPackSurface->id);
+		}
 
 		// Box controls
 		BoolType mouseActive = false;

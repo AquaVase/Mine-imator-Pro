@@ -1,4 +1,7 @@
 #include "Shader.hpp"
+#if API_OPENGL
+#include <QOpenGLExtraFunctions>
+#endif
 
 #include "AppHandler.hpp"
 #include "AppWindow.hpp"
@@ -7,6 +10,7 @@
 #include "Render/Texture.hpp"
 #include "Render/TexturePage.hpp"
 #include "Render/VertexBufferRenderer.hpp"
+#include "Render/ShaderPackRenderer.hpp"
 #include "Type/ArrType.hpp"
 #include "World/World.hpp"
 
@@ -29,8 +33,23 @@ namespace CppProject
 		{ "vec2", Shader::VEC2 },
 		{ "vec3", Shader::VEC3 },
 		{ "vec4", Shader::VEC4 },
+		{ "ivec2", Shader::VEC2 },
+		{ "ivec3", Shader::VEC3 },
+		{ "ivec4", Shader::VEC4 },
 		{ "mat4", Shader::MAT4 },
-		{ "sampler2D", Shader::SAMPLER2D }
+		{ "sampler2D", Shader::SAMPLER2D },
+		{ "isampler2D", Shader::SAMPLER2D },
+		{ "usampler2D", Shader::SAMPLER2D },
+		{ "sampler1D", Shader::SAMPLER2D },
+		{ "sampler3D", Shader::SAMPLER2D },
+		{ "sampler2DRect", Shader::SAMPLER2D },
+		{ "isampler1D", Shader::SAMPLER2D },
+		{ "isampler3D", Shader::SAMPLER2D },
+		{ "isampler2DRect", Shader::SAMPLER2D },
+		{ "usampler1D", Shader::SAMPLER2D },
+		{ "usampler3D", Shader::SAMPLER2D },
+		{ "usampler2DRect", Shader::SAMPLER2D },
+		{ "sampler2DShadow", Shader::SAMPLER2D }
 	};
 	QMap<Shader::DataType, IntType> Shader::dataTypeSizeMap = {
 		{ Shader::INT, (IntType)sizeof(int32_t) },
@@ -72,14 +91,126 @@ namespace CppProject
 		Load();
 	}
 
-	Shader::Shader(QString name, VertexFormat format, BoolType useBatching) : Asset(ID_Shader)
+	Shader::Shader(QString name, VertexFormat format, BoolType useBatching, BoolType loadAsset) : Asset(ID_Shader)
 	{
 		allShaders.append(this);
 		this->name = name;
 		this->vertexFormat = format;
 		this->useBatching = useBatching;
-		Load();
+		this->loadFromAssets = loadAsset;
+		if (loadAsset)
+			Load();
 	}
+
+	Shader::~Shader()
+	{
+		allShaders.removeAll(this);
+		deleteArrayAndReset(batchBufferData);
+		deleteArrayAndReset(staticBufferData);
+#if API_OPENGL
+		deleteAndReset(program);
+#else
+		releaseAndReset(d3dVertexShader);
+		releaseAndReset(d3dPixelShader);
+		releaseAndReset(d3dObjectBuffer);
+		releaseAndReset(d3dStaticBuffer);
+#endif
+	}
+
+	void Shader::LoadPackCode(QString vsCode, QString fsCode, BoolType isGeometry, QString geometryCode)
+	{
+		usesPackCompute = false;
+		packOutputAttachments.clear();
+		usesRawTextures = true;
+		usesPackGeometry = isGeometry;
+		packGeometrySource = geometryCode;
+		BoolType oldPreserveShaderDirectives = preserveShaderDirectives;
+		preserveShaderDirectives = true;
+		LoadCode(vsCode, fsCode, false);
+		preserveShaderDirectives = oldPreserveShaderDirectives;
+	}
+
+	#if API_OPENGL
+	void Shader::SubmitOpenGLSampler(IntType samplerIndex)
+	{
+		const SamplerState& state = samplerState[samplerIndex];
+		if (state.currentTexId < 0)
+		{
+			return;
+		}
+		GLenum magFilter = state.filter ? GL_LINEAR : GL_NEAREST;
+		GLenum minFilter = magFilter;
+		if (Texture::hasMipMaps.value(state.currentTexId, false) && state.mipMap)
+		{
+			minFilter = GL_NEAREST_MIPMAP_LINEAR;
+		}
+		if (state.minFilterOverride != 0)
+		{
+			minFilter = state.minFilterOverride;
+		}
+		GFX->glActiveTexture(GL_TEXTURE0 + samplerIndex);
+		GFX->glBindTexture(state.textureTarget, state.currentTexId);
+		if (gl40Supported || usesRawTextures)
+		{
+			QOpenGLContext::currentContext()->extraFunctions()->glBindSampler(static_cast<GLuint>(samplerIndex), state.glSamplerObject);
+		}
+		if (!state.hasCustomParameters)
+		{
+			GFX->glTexParameteri(state.textureTarget, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			GFX->glTexParameteri(state.textureTarget, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+			GFX->glTexParameteri(state.textureTarget, GL_TEXTURE_MIN_FILTER, minFilter);
+			GFX->glTexParameteri(state.textureTarget, GL_TEXTURE_MAG_FILTER, magFilter);
+			GFX->glTexParameteri(state.textureTarget, GL_TEXTURE_LOD_BIAS, GFX->lodBias);
+		}
+		program->setUniformValue(state.glLocation, static_cast<GLint>(samplerIndex));
+		samplerState[samplerIndex].changed = false;
+	}
+
+	bool Shader::DispatchCompute(QSize sceneSize, QString& error)
+	{
+		if (!IsLoaded() || !usesPackCompute || !gl43Core)
+		{
+			error = "The compute program is unavailable.";
+			return false;
+		}
+		QVector3D groups = computeGroups;
+		if (!hasFixedComputeGroups)
+		{
+			double pixelWidth = std::ceil(static_cast<double>(sceneSize.width()) * computeRenderScale.x());
+			double pixelHeight = std::ceil(static_cast<double>(sceneSize.height()) * computeRenderScale.y());
+			groups = QVector3D(std::ceil(pixelWidth / computeLocalSize.x()), std::ceil(pixelHeight / computeLocalSize.y()), 1.0f);
+		}
+		GLuint dispatch[3] = {};
+		for (int dimension = 0; dimension < 3; dimension++)
+		{
+			GLint maximum = 0;
+			gl43Core->glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, dimension, &maximum);
+			float count = groups[dimension];
+			if (!std::isfinite(count) || count < 1.0f || count > maximum)
+			{
+				error = "Invalid compute dispatch dimensions for " + name + ".";
+				return false;
+			}
+			dispatch[dimension] = static_cast<GLuint>(count);
+		}
+		for (IntType samplerIndex = 0; samplerIndex < numSamplers; samplerIndex++)
+		{
+			SubmitOpenGLSampler(samplerIndex);
+		}
+		// Image writes must be visible to subsequent image access, framebuffer operations, and texture sampling.
+		GLbitfield barriers = GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT;
+		gl43Core->glMemoryBarrier(barriers);
+		gl43Core->glDispatchCompute(dispatch[0], dispatch[1], dispatch[2]);
+		gl43Core->glMemoryBarrier(barriers);
+		GLenum dispatchError = gl43Core->glGetError();
+		if (dispatchError != GL_NO_ERROR)
+		{
+			error = "Compute execution failed for " + name + ": OpenGL enum " + QString::number(dispatchError);
+			return false;
+		}
+		return true;
+	}
+	#endif
 
 	void Shader::Init()
 	{
@@ -229,6 +360,9 @@ namespace CppProject
 			samplerState[s].currentTexId = -1;
 			samplerState[s].filter = GFX->texFilter;
 			samplerState[s].mipMap = GFX->mipMap;
+#if API_OPENGL
+			samplerState[s].glSamplerObject = 0;
+#endif
 			samplerUvRect[s] = { 0.f, 0.f, 1.f, 1.f };
 			samplerRepeat[s] = GFX->texRepeat;
 		}
@@ -256,6 +390,13 @@ namespace CppProject
 		memset(staticBufferData, 0, staticBufferSize);
 	#else
 		GFX->glBindVertexArray(GFX->glCurrentVboId);
+		// Programs share the engine VAO; stale enabled locations can retain deleted mesh buffers after a pack switch.
+		GLint attributeCount = 0;
+		GFX->glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &attributeCount);
+		for (GLint attributeIndex = 0; attributeIndex < attributeCount; attributeIndex++)
+		{
+			GFX->glDisableVertexAttribArray(static_cast<GLuint>(attributeIndex));
+		}
 		GL_CHECK_ERROR();
 	#endif
 
@@ -547,6 +688,41 @@ namespace CppProject
 		return uvRect;
 	}
 
+#if API_OPENGL
+	void Shader::SubmitOpenGLTexture(StringType samplerName, IntType textureId, GLenum target,
+		bool preserveParameters, GLenum minFilterOverride)
+	{
+		IntType sampler = samplerNameMap.value(samplerName, -1);
+		if (sampler < 0 || sampler >= numSamplers || sampler >= 32)
+		{
+			WARNING("Shader: Unknown OpenGL sampler " + samplerName);
+			return;
+		}
+
+		SamplerState& state = samplerState[sampler];
+		if (state.currentTexId != textureId || state.textureTarget != target || state.hasCustomParameters != preserveParameters)
+		{
+			if (state.currentTexId > -1)
+			{
+				GFX->SubmitBatch();
+			}
+
+			IntType uniformIndex = uniformNameMap.value(samplerName, -1);
+			QString typeName = uniformIndex >= 0 ? uniforms[uniformIndex].typeName : QString();
+			bool isIntegerSampler = typeName.startsWith("isampler") || typeName.startsWith("usampler");
+			state.filter = isIntegerSampler ? false : GFX->texFilter;
+			state.mipMap = isIntegerSampler ? false : GFX->mipMap;
+			state.changed = true;
+		}
+
+		state.currentTexId = textureId;
+		state.textureTarget = target;
+		state.hasCustomParameters = preserveParameters;
+		state.minFilterOverride = minFilterOverride;
+		samplerUvRect[sampler] = { 0.f, 0.f, 1.f, 1.f };
+	}
+#endif
+
 	void Shader::SubmitMatrix(MatrixId matrix, const Matrix& value, BoolType clearMvpMatrices)
 	{
 		if (!IsLoaded())
@@ -665,21 +841,7 @@ namespace CppProject
 				texSamplers[s] = GFX->d3dSamplerStateMap.value(filter);
 				texSRVs[s] = Texture::d3dIdSRVMap.value(state.currentTexId);
 			#else
-				GLenum magFilter = state.filter ? GL_LINEAR : GL_NEAREST;
-				GLenum minFilter = magFilter;
-				if (Texture::hasMipMaps.value(state.currentTexId, false) && state.mipMap)
-					minFilter = GL_NEAREST_MIPMAP_LINEAR;
-
-				GFX->glActiveTexture(GL_TEXTURE0 + s);
-				GFX->glBindTexture(GL_TEXTURE_2D, state.currentTexId);
-				GFX->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-				GFX->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-				GFX->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
-				GFX->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, magFilter);
-				GFX->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, GFX->lodBias);
-				GL_CHECK_ERROR();
-
-				program->setUniformValue(state.glLocation, (GLint)s);
+				SubmitOpenGLSampler(s);
 			#endif
 				samplerState[s].changed = false;
 			}
@@ -747,13 +909,17 @@ namespace CppProject
 		}
 
 		// Submit UvRects/repeat options
-		if (numSamplers > 0)
+		if (numSamplers > 0 && !usesRawTextures)
 		{
 			program->setUniformValueArray(uvRectUniform.glLocation, samplerUvRect, numSamplers);
 			program->setUniformValueArray(texRepeatUniform.glLocation, (GLint*)samplerRepeat, numSamplers);
 		}
 
 		// Submit SSBO
+		if (mode == TRIANGLE_LIST)
+		{
+			ShaderPackRenderer::Instance().CaptureGeometryDraw(this, numIndices);
+		}
 		if (useBatching)
 		{
 			GFX->glBindBuffer(GL_SHADER_STORAGE_BUFFER, glSsboId);
@@ -838,6 +1004,13 @@ namespace CppProject
 					isStatic = (m != MatrixId::M && m != MatrixId::MVP); // Per-object M and MVP
 				code = "uniform mat4 " + matrixUniformName[m] + ";" + (isStatic ? " // Static" : "") + "\n" + code;
 			}
+		}
+
+		// Pack uniforms are reflected after linking; regex parsing cannot handle their
+		// multiple declarations, sampler parameters, or inactive preprocessor branches.
+		if (preserveShaderDirectives)
+		{
+			return;
 		}
 
 		// Replace constants with its value in arrays
@@ -966,6 +1139,9 @@ namespace CppProject
 	#ifdef ASSETS_DIR
 		for (Shader* shader : allShaders)
 		{
+			if (!shader->loadFromAssets)
+				continue;
+
 			for (const QString& filename : { shader->vsName, shader->fsName })
 			{
 				QFileInfo fileInfo(filename);

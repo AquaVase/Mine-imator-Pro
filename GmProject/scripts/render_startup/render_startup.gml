@@ -32,6 +32,10 @@ function render_startup()
 			  shader_uniform_glow_color, shader_uniform_wind_strength;
 	
 	globalvar render_pass_surf;
+	globalvar render_surface_shaderpack;
+	render_surface_shaderpack = null
+
+	shaderpack_startup()
 	
 	log("Render init")
 	

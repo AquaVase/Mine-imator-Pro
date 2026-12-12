@@ -1296,6 +1296,13 @@ function list_init(name)
 			
 			break
 		}
+
+		// Shader pack selection
+		case "shaderpack":
+		{
+			menu_add_item(e_option.BROWSE, text_get("listbrowse"), null, icons.FOLDER)
+			break
+		}
 		
 		// Blend mode
 		case "timelineeditorblendmode":

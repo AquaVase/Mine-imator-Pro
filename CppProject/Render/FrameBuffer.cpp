@@ -144,6 +144,18 @@ namespace CppProject
 		stagingTex->Release();
 	}
 #else
+	bool FrameBuffer::SetColorStorage(GLint internalFormat, GLenum pixelFormat, GLenum pixelType)
+	{
+		if (glColorTexId || !hdr)
+		{
+			return false;
+		}
+		glColorInternalFormat = internalFormat;
+		glColorPixelFormat = pixelFormat;
+		glColorPixelType = pixelType;
+		return true;
+	}
+
 	FrameBuffer::~FrameBuffer()
 	{
 		if (glFboId)
@@ -194,7 +206,13 @@ namespace CppProject
 
 		// Resize color and depth/stencil texture
 		GFX->glBindTexture(GL_TEXTURE_2D, glColorTexId);
-		GFX->glTexImage2D(GL_TEXTURE_2D, 0, hdr ? GL_RGBA32F : GL_RGBA, size.width(), size.height(), 0, GL_RGBA, hdr ? GL_FLOAT : GL_UNSIGNED_BYTE, 0);
+		GLint internalFormat = glColorInternalFormat ? glColorInternalFormat : (hdr ? GL_RGBA32F : GL_RGBA);
+		GLenum pixelFormat = glColorInternalFormat ? glColorPixelFormat : GL_RGBA;
+		GLenum pixelType = glColorInternalFormat ? glColorPixelType : (hdr ? GL_FLOAT : GL_UNSIGNED_BYTE);
+		GFX->glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, size.width(), size.height(), 0, pixelFormat, pixelType, nullptr);
+		// Image-only compute outputs must be complete before their first sampler submission sets filtering.
+		GFX->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		GFX->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		GFX->glBindTexture(GL_TEXTURE_2D, 0);
 		if (depthBuffer)
 		{
@@ -266,7 +284,31 @@ namespace CppProject
 		GFX->glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevFboId);
 		GFX->glBindFramebuffer(GL_FRAMEBUFFER, glFboId);
 		if (color)
-			GFX->glReadPixels(0, 0, size.width(), size.height(), GL_RGBA, hdr ? GL_FLOAT : GL_UNSIGNED_BYTE, dataFlipped);
+		{
+			bool isIntegerColor = glColorInternalFormat && glColorPixelFormat == GL_RGBA_INTEGER;
+			GLenum readFormat = isIntegerColor ? GL_RGBA_INTEGER : GL_RGBA;
+			GLenum readType = isIntegerColor ? glColorPixelType : (hdr ? GL_FLOAT : GL_UNSIGNED_BYTE);
+			GFX->glReadPixels(0, 0, size.width(), size.height(), readFormat, readType, dataFlipped);
+			if (isIntegerColor)
+			{
+				// CopyData exposes HDR pixels as floats; storage/sampling retains the exact integer bits.
+				float* floatSamples = reinterpret_cast<float*>(dataFlipped);
+				int channelCount = size.width() * size.height() * 4;
+				for (int channelIndex = 0; channelIndex < channelCount; channelIndex++)
+				{
+					if (readType == GL_UNSIGNED_INT)
+					{
+						GLuint value = reinterpret_cast<GLuint*>(dataFlipped)[channelIndex];
+						floatSamples[channelIndex] = static_cast<float>(value);
+					}
+					else
+					{
+						GLint value = reinterpret_cast<GLint*>(dataFlipped)[channelIndex];
+						floatSamples[channelIndex] = static_cast<float>(value);
+					}
+				}
+			}
+		}
 		else
 		{
 			GFX->glBindRenderbuffer(GL_RENDERBUFFER, glDepthStencilRboId);

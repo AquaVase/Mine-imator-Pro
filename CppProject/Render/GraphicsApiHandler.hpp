@@ -46,7 +46,12 @@ namespace CppProject
 		GraphicsApiHandler();
 
 		// Initialize graphics API and load application resources, runs after QApp creation.
+	#if API_OPENGL
+		// Uses an explicit current context for diagnostics, or the main widget context otherwise.
+		void Init(QOpenGLContext* renderContext = nullptr);
+	#else
 		void Init();
+	#endif
 
 		// Sets a world/view/projection matrix
 		void SetMatrix(IntType type, Matrix matrix);

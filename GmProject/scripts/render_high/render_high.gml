@@ -8,6 +8,8 @@ function render_high()
 	starttime = current_time
 	render_surface_time = 0
 	render_update_samples()
+	render_target = surface_require(render_target, render_width, render_height)
+	var has_shaderpack_scene = shaderpack_begin_scene(render_target, render_samples_done)
 	
 	render_alpha_hash = project_render_alpha_mode
 	
@@ -20,6 +22,14 @@ function render_high()
 	{
 		samplestart = render_samples - 1
 		sampleend = render_samples
+	}
+
+	// A newly selected pack or target may need scene inputs after native sampling has finished.
+	if (render_samples_done && shaderpack_is_loaded() && !has_shaderpack_scene)
+	{
+		render_sample_current = max(0, render_samples - 1)
+		render_high_update_taa()
+		render_high_passes()
 	}
 	
 	// Render
@@ -65,7 +75,6 @@ function render_high()
 		finalsurf = render_post(finalsurf, true, false)
 		
 		// Set target
-		render_target = surface_require(render_target, render_width, render_height)
 		surface_set_target(render_target)
 		{
 			if (render_pass)
@@ -85,6 +94,20 @@ function render_high()
 	}
 	
 	render_high_samples_unpack()
+	var shaderpack_output_surf;
+	shaderpack_output_surf = render_target
+	if (!render_pass && shaderpack_is_loaded())
+	{
+		render_surface_shaderpack = surface_require(render_surface_shaderpack, render_width, render_height)
+		shaderpack_output_surf = surface_create_ext2(render_width, render_height, false, false)
+		surface_set_target(render_surface_shaderpack)
+		{
+			draw_clear_alpha(c_black, 0)
+			draw_surface_exists(render_target, 0, 0)
+		}
+		surface_reset_target()
+		shaderpack_apply_surfaces(render_surface_shaderpack, shaderpack_output_surf)
+	}
 	
 	// Apply post effects (Bloom, glow, color correction, etc.)
 	if (!render_pass)
@@ -98,7 +121,7 @@ function render_high()
 		surface_set_target(prevsurf)
 		{
 			draw_clear_alpha(c_black, 0)
-			draw_surface_exists(render_target, 0, 0)
+			draw_surface_exists(shaderpack_output_surf, 0, 0)
 		}
 		surface_reset_target()
 		
@@ -117,6 +140,10 @@ function render_high()
 		surface_reset_target()
 		
 		gpu_set_blendmode(bm_normal)
+	}
+	if (shaderpack_output_surf != render_target)
+	{
+		surface_free(shaderpack_output_surf)
 	}
 	
 	// Reset TAA matrix

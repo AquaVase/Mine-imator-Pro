@@ -44,6 +44,12 @@ namespace CppProject
 		ID3D11ShaderResourceView* d3dSRV = nullptr;
 		IntType d3dSRVId = 0;
 	#else
+		// Selects explicit color storage for an unallocated HDR framebuffer; returns false after allocation.
+		bool SetColorStorage(GLint internalFormat, GLenum pixelFormat, GLenum pixelType);
+
+		GLint glColorInternalFormat = 0;
+		GLenum glColorPixelFormat = GL_RGBA;
+		GLenum glColorPixelType = GL_FLOAT;
 		GLuint glFboId = 0, glColorTexId = 0, glDepthStencilRboId = 0;
 		QOpenGLContext* fboContext = nullptr;
 	#endif

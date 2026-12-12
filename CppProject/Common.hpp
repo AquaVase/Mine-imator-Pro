@@ -47,8 +47,8 @@ typedef double RealType;
 typedef int64_t IntType;
 typedef bool BoolType;
 
-// Pick graphics API
-#ifdef OS_WINDOWS
+// Pick the graphics API. Shader packs use OpenGL GLSL, so Windows can opt into OpenGL.
+#if defined(OS_WINDOWS) && !defined(MINEIMATOR_USE_OPENGL_RENDERER)
 #define API_D3D11 1
 #define API_OPENGL 0
 #else

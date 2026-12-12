@@ -31,8 +31,14 @@ function render_high_passes()
 		// World
 		render_world_start()
 		render_world_sky()
+		shaderpack_begin_geometry()
 		render_world(e_render_mode.COLOR)
 		render_world_done()
+		if (shaderpack_is_loaded())
+		{
+			shaderpack_update_environment()
+			shaderpack_capture_scene(cam_near, cam_far, cam_from, taa_matrix)
+		}
 		
 		// 2D mode
 		render_set_projection_ortho(0, 0, render_width, render_height, 0)

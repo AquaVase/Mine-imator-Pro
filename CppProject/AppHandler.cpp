@@ -12,6 +12,7 @@
 #include "Render/PrimitiveRenderer.hpp"
 #include "Render/TexturePage.hpp"
 #include "Render/VertexBufferRenderer.hpp"
+#include "Render/ShaderPackDiagnostics.hpp"
 
 #include <QDesktopWidget>
 #include <QJsonDocument>
@@ -54,6 +55,16 @@ namespace CppProject
 			handler = this;
 			new QApplication(argc, argv);
 			QCoreApplication::setApplicationName(PROJECT_NAME);
+		#if defined(MINEIMATOR_SHADER_PACK_DIAGNOSTICS) && API_OPENGL
+			isShaderPackCheckMode = qApp->arguments().contains("--shaderpack-check");
+			for (const QString& argument : qApp->arguments())
+			{
+				if (isShaderPackCheckMode && argument.startsWith("--project="))
+				{
+					isShaderPackProjectCheckMode = true;
+				}
+			}
+		#endif
 
 			// Initialize string table
 			StringType::AddQThread(QThread::currentThread());
@@ -115,6 +126,13 @@ namespace CppProject
 			fpsLastUpdate = QDateTime::currentDateTime();
 			startTime = QDateTime::currentDateTime().toMSecsSinceEpoch();
 			randomize();
+		#if defined(MINEIMATOR_SHADER_PACK_DIAGNOSTICS) && API_OPENGL
+			if (isShaderPackCheckMode)
+			{
+				InitializeShaderPackDiagnostics();
+				return;
+			}
+		#endif
 
 			// Map cursors
 			cursorMap[cr_none] = Qt::BlankCursor;
@@ -198,6 +216,11 @@ namespace CppProject
 		}
 		catch (const QString& ex)
 		{
+			if (isShaderPackCheckMode)
+			{
+				shaderPackCheckStartupError = ex;
+				return;
+			}
 			new ErrorDialog(ex);
 			qApp->exit(1);
 		}
@@ -217,6 +240,12 @@ namespace CppProject
 
 	int AppHandler::Run()
 	{
+	#if defined(MINEIMATOR_SHADER_PACK_DIAGNOSTICS) && API_OPENGL
+		if (isShaderPackCheckMode)
+		{
+			return RunShaderPackDiagnostics(qApp->arguments(), shaderPackCheckStartupError);
+		}
+	#endif
 		return qApp->exec();
 	}
 
@@ -226,6 +255,21 @@ namespace CppProject
 			return;
 
 		DEBUG("Load resources");
+	#if defined(MINEIMATOR_SHADER_PACK_DIAGNOSTICS) && API_OPENGL
+		if (isShaderPackCheckMode && !isShaderPackProjectCheckMode)
+		{
+			Shader::Init();
+			prRenderer = new PrimitiveRenderer;
+			vbRenderer = new VertexBufferRenderer;
+			TexturePage::pageSize = 64;
+			new TexturePage;
+			gpu_set_blendenable(true);
+			gpu_set_blendmode(bm_normal);
+			gpu_set_ztestenable(false);
+			gpu_set_zwriteenable(false);
+			return;
+		}
+	#endif
 
 		// Create renderers
 		prRenderer = new PrimitiveRenderer;
@@ -248,7 +292,10 @@ namespace CppProject
 		DEBUG("Resources loaded");
 
 		// Start application loop
-		stepTimer.start(10, this);
+		if (!isShaderPackCheckMode)
+		{
+			stepTimer.start(10, this);
+		}
 	}
 
 	AppWindow* AppHandler::AddWindow(QRect rect, IntType id, AppWindow* from)
@@ -432,6 +479,11 @@ namespace CppProject
 
 	int AppHandler::ExecDialog(QDialog* dialog)
 	{
+		// Headless diagnostics report unexpected prompts as failures instead of waiting for user interaction.
+		if (isShaderPackCheckMode)
+		{
+			throw QString("A dialog was requested during headless diagnostics: ") + dialog->windowTitle();
+		}
 		GFX->SubmitBatch();
 
 		// Clear keys

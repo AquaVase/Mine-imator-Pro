@@ -45,6 +45,7 @@ function history_copy_render_settings(obj)
 	
 	project_bend_style = obj.project_bend_style
 	project_render_opaque_leaves = obj.project_render_opaque_leaves
+	project_render_smart_leaves = obj.project_render_smart_leaves
 	project_render_liquid_animation = obj.project_render_liquid_animation
 	project_render_water_reflections = obj.project_render_water_reflections
 	

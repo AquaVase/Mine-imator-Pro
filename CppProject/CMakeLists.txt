@@ -43,6 +43,15 @@ endif()
 
 project(Mine-imator LANGUAGES CXX)
 
+option(MINEIMATOR_USE_OPENGL_RENDERER
+	"Use OpenGL instead of Direct3D 11 on Windows"
+	OFF
+)
+option(MINEIMATOR_BUILD_SHADER_PACK_TESTS
+	"Build shader-pack source, attachment routing, and optional GPU tests"
+	OFF
+)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -390,8 +399,11 @@ if(WIN32)
 
 	# Qt and the bundled static libraries are built against the static MSVC CRT
 	set_property(TARGET ${PROJECT_NAME} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
-	target_compile_options(${PROJECT_NAME} PRIVATE /MP /bigobj)
+	target_compile_options(${PROJECT_NAME} PRIVATE /MP /bigobj /utf-8)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE OS_WINDOWS)
+	if(MINEIMATOR_USE_OPENGL_RENDERER)
+		target_compile_definitions(${PROJECT_NAME} PRIVATE MINEIMATOR_USE_OPENGL_RENDERER)
+	endif()
 	target_compile_definitions(${PROJECT_NAME} PRIVATE
 		"DEBUG_MODE=$<IF:$<CONFIG:Debug>,1,0>"
 		"RELEASE_MODE=$<IF:$<CONFIG:Release>,1,0>"
@@ -549,4 +561,44 @@ else()
 	install(DIRECTORY "${EXTERNAL_PLATFORM_DIR}/" DESTINATION "Data/Libraries"
 		FILES_MATCHING PATTERN "*.so*"
 	)
+endif()
+
+if(MINEIMATOR_BUILD_SHADER_PACK_TESTS)
+	target_compile_definitions(${PROJECT_NAME} PRIVATE MINEIMATOR_SHADER_PACK_DIAGNOSTICS)
+	add_executable(ShaderPackSourceTests
+		"${REPO_DIR}/tests/ShaderPackSourceTests.cpp"
+		"${REPO_DIR}/tests/ConnectedTextureRulesTests.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Asset/ConnectedTextureRules.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Render/ShaderPack.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Render/ShaderPackRouting.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Render/ShaderPackGL.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Render/ShaderPackScene.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Render/ShaderPackProperties.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Render/ShaderPackTexture.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/Render/ShaderPackUniforms.cpp"
+	)
+	target_include_directories(ShaderPackSourceTests PRIVATE
+		"${CMAKE_CURRENT_SOURCE_DIR}"
+		"${CMAKE_CURRENT_SOURCE_DIR}/External/Sources"
+		"${LIBZIP_SOURCE_DIR}/lib"
+		"${OPENAL_SOURCE_DIR}/include"
+	)
+	target_link_libraries(ShaderPackSourceTests PRIVATE
+		Qt5::Core
+		Qt5::Gui
+		Qt5::Widgets
+	)
+	if(WIN32)
+		target_link_libraries(ShaderPackSourceTests PRIVATE "${EXTERNAL_PLATFORM_DIR}/zip.lib")
+	else()
+		target_link_libraries(ShaderPackSourceTests PRIVATE "${EXTERNAL_PLATFORM_DIR}/libzip.a")
+	endif()
+	if(MSVC)
+		set_property(TARGET ShaderPackSourceTests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+		target_compile_options(ShaderPackSourceTests PRIVATE /utf-8)
+	else()
+		target_compile_options(ShaderPackSourceTests PRIVATE -Wall -Wextra)
+	endif()
+	enable_testing()
+	add_test(NAME ShaderPackSourceTests COMMAND ShaderPackSourceTests)
 endif()

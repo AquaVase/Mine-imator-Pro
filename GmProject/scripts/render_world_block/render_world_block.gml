@@ -60,15 +60,21 @@ function render_world_block(vbuffer, res, rotate = false, size = undefined, temp
 	// Rotate by 90 degrees for legacy support
 	if (rotate)
 		matrix_world_multiply_pre(matrix_create(point3D(0, size[Y] * block_size, 0), vec3(0, 0, 90), vec3(1)))
+	if (shaderpack_is_loaded())
+	{
+		shaderpack_check_scenery_water(vbuffer[e_block_depth.DEPTH2, e_block_vbuffer.WATER], cam_from)
+	}
 	
 	#region Depth 0
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH0, e_block_vbuffer.NORMAL]))
-		vbuffer_render(vbuffer[e_block_depth.DEPTH0, e_block_vbuffer.NORMAL])
+	{
+		ctm_render_vbuffer(vbuffer[e_block_depth.DEPTH0, e_block_vbuffer.NORMAL], tex, texmat, texnormal)
+	}
 	
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH0, e_block_vbuffer.GRASS]))
 	{
 		render_set_uniform_color("uBlendColor", color_multiply(blend, res[0].color_grass), shader_blend_alpha)
-		vbuffer_render(vbuffer[e_block_depth.DEPTH0, e_block_vbuffer.GRASS])
+		ctm_render_vbuffer(vbuffer[e_block_depth.DEPTH0, e_block_vbuffer.GRASS], tex, texmat, texnormal)
 		render_set_uniform_color("uBlendColor", blend, shader_blend_alpha)
 	}
 	
@@ -151,69 +157,71 @@ function render_world_block(vbuffer, res, rotate = false, size = undefined, temp
 	}
 	
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.NORMAL]))
-		vbuffer_render(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.NORMAL])
+	{
+		ctm_render_vbuffer(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.NORMAL], tex, texmat, texnormal)
+	}
 	
 	// Grass 
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.GRASS]))
 	{
 		render_set_uniform_color("uBlendColor", color_multiply(blend, res[0].color_grass), shader_blend_alpha)
-		vbuffer_render(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.GRASS])
+		ctm_render_vbuffer(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.GRASS], tex, texmat, texnormal)
 	}
 	
 	// Foliage 
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.FOLIAGE]))
 	{
 		render_set_uniform_color("uBlendColor", color_multiply(blend, res[0].color_foliage), shader_blend_alpha)
-		vbuffer_render(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.FOLIAGE])
+		ctm_render_vbuffer(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.FOLIAGE], tex, texmat, texnormal)
 	}
 	
 	// Oak leaves 
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_OAK]))
 	{
 		render_set_uniform_color("uBlendColor", color_multiply(blend, res[0].color_leaves_oak), shader_blend_alpha)
-		vbuffer_render(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_OAK])
+		ctm_render_vbuffer(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_OAK], tex, texmat, texnormal)
 	}
 	
 	// Spruce leaves 
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_SPRUCE]))
 	{
 		render_set_uniform_color("uBlendColor", color_multiply(blend, res[0].color_leaves_spruce), shader_blend_alpha)
-		vbuffer_render(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_SPRUCE])
+		ctm_render_vbuffer(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_SPRUCE], tex, texmat, texnormal)
 	}
 	
 	// Birch leaves 
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_BIRCH]))
 	{
 		render_set_uniform_color("uBlendColor", color_multiply(blend, res[0].color_leaves_birch), shader_blend_alpha)
-		vbuffer_render(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_BIRCH])
+		ctm_render_vbuffer(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_BIRCH], tex, texmat, texnormal)
 	}
 	
 	// Jungle leaves 
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_JUNGLE]))
 	{
 		render_set_uniform_color("uBlendColor", color_multiply(blend, res[0].color_leaves_jungle), shader_blend_alpha)
-		vbuffer_render(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_JUNGLE])
+		ctm_render_vbuffer(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_JUNGLE], tex, texmat, texnormal)
 	}
 	
 	// Acacia leaves 
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_ACACIA]))
 	{
 		render_set_uniform_color("uBlendColor", color_multiply(blend, res[0].color_leaves_acacia), shader_blend_alpha)
-		vbuffer_render(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_ACACIA])
+		ctm_render_vbuffer(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_ACACIA], tex, texmat, texnormal)
 	}
 	
 	// Dark oak leaves 
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_DARK_OAK]))
 	{
 		render_set_uniform_color("uBlendColor", color_multiply(blend, res[0].color_leaves_dark_oak), shader_blend_alpha)
-		vbuffer_render(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_DARK_OAK])
+		ctm_render_vbuffer(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_DARK_OAK], tex, texmat, texnormal)
 	}
 	
 	// Mangrove leaves 
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_MANGROVE]))
 	{
 		render_set_uniform_color("uBlendColor", color_multiply(blend, res[0].color_leaves_mangrove), shader_blend_alpha)
-		vbuffer_render(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_MANGROVE])
+		ctm_render_vbuffer(vbuffer[e_block_depth.DEPTH1, e_block_vbuffer.LEAVES_MANGROVE], tex, texmat, texnormal)
 	}
 	
 	render_set_uniform_color("uBlendColor", blend, shader_blend_alpha)
@@ -282,7 +290,9 @@ function render_world_block(vbuffer, res, rotate = false, size = undefined, temp
 	
 	#region Depth 2
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH2, e_block_vbuffer.NORMAL]))
-		vbuffer_render(vbuffer[e_block_depth.DEPTH2, e_block_vbuffer.NORMAL])
+	{
+		ctm_render_vbuffer(vbuffer[e_block_depth.DEPTH2, e_block_vbuffer.NORMAL], tex, texmat, texnormal)
+	}
 	
 	if (!vbuffer_is_empty(vbuffer[e_block_depth.DEPTH2, e_block_vbuffer.ANIMATED]))
 	{
@@ -316,6 +326,7 @@ function render_world_block(vbuffer, res, rotate = false, size = undefined, temp
 			render_set_texture(texani)
 			render_set_uniform_color("uBlendColor", color_multiply(blend, res[0].color_water), shader_blend_alpha)
 			render_set_uniform_int("uIsWater", 1)
+			shaderpack_set_water(true)
 			
 			if (app.project_render_water_reflections) // Default water reflections provided by MI
 			{
@@ -350,6 +361,7 @@ function render_world_block(vbuffer, res, rotate = false, size = undefined, temp
 			
 			render_set_uniform_color("uBlendColor", blend, shader_blend_alpha)
 			render_set_uniform_int("uIsWater", 0)
+			shaderpack_set_water(false)
 		}
 	}
 	

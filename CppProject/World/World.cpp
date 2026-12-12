@@ -211,6 +211,7 @@ namespace CppProject
 		builder->build_size_z = size.y;
 		Builder::offset = { box.start.x & SECTION_SIZEM1, box.start.z & SECTION_SIZEM1, box.start.y & SECTION_SIZEM1 };
 		builder_start(Scope<obj_builder>(builder));
+		Builder::minecraftOrigin = box.start;
 
 		// Load regions within box
 		debug_timer_start();

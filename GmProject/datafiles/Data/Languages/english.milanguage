@@ -1,5 +1,6 @@
 {
 	"description": "Mine-imator language file. Copy and rename this to begin creating your own translation.",
+	"shaderpack": "Shader pack",
 	"file/": {
 		"language": "English",
 		"locale": "en-US",
@@ -2521,6 +2522,8 @@
 		"bendstylerealistic": "Realistic",
 		"bendstyleblocky": "Blocky",
 		"opaqueleaves": "Opaque leaves",
+		"smartleaves": "Smart leaves",
+		"smartleaveshelp": "Cull shared faces between matching leaf blocks and render exposed faces from both sides. Reload scenery after changing this setting.",
 		"liquidanimation": "Liquid waves",
 		"waterreflections": "Default water reflections",
 		"waterreflectionshelp": "Override water blocks with a default reflective water material.",

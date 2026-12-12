@@ -99,7 +99,12 @@ namespace CppProject
 
 		ALCdevice* openALDevice = nullptr;
 		ALCcontext* openALContext = nullptr;
-		BoolType audioSupported;
+		BoolType audioSupported = false;
+
+		// Test builds may run the actual pack renderer without opening an application window.
+		BoolType isShaderPackCheckMode = false;
+		BoolType isShaderPackProjectCheckMode = false;
+		QString shaderPackCheckStartupError;
 
 		QHash<IntType, Qt::CursorShape> cursorMap;
 		QHash<IntType, IntType> keyMap;

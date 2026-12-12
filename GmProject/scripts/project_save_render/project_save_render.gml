@@ -44,6 +44,7 @@ function project_save_render()
 		
 		json_save_var("bend_style", project_bend_style)
 		json_save_var_bool("opaque_leaves", project_render_opaque_leaves)
+		json_save_var_bool("smart_leaves", project_render_smart_leaves)
 		json_save_var_bool("liquid_animation", project_render_liquid_animation)
 		json_save_var_bool("water_reflections", project_render_water_reflections)
 		
@@ -62,6 +63,7 @@ function project_save_render()
 		json_save_var("exposure", project_render_exposure)
 		json_save_var("gamma", project_render_gamma)
 		json_save_var_bool("material_maps", project_render_material_maps)
+		json_save_var("shaderpack_path", project_shaderpack_path)
 		
 	json_save_object_done()
 }

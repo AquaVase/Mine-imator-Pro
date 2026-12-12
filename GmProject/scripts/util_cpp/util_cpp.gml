@@ -364,7 +364,41 @@ function ds_string_map_create()
 	return ds_map_create()
 }
 
-/// CppSeparate void builder_add_face(Scope<obj_builder_thread>, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, VarType)
+/// CppSeparate IntType builder_get_smart_leaf_faces(IntType, IntType)
+/// Returns the culled-face mask for a builder thread and eligible leaf model, or -1 for other models.
+function builder_get_smart_leaf_faces(builder_thread, model)
+{
+	return -1
+}
+
+/// CppSeparate void builder_add_water_cell(IntType, IntType, IntType, IntType, IntType, RealType, RealType, RealType, RealType)
+/// Stores the four corner heights of one water block for the supplied scenery buffer and thread.
+function builder_add_water_cell(buffer, thread_index, block_x, block_y, block_z, northwest, northeast, southeast, southwest)
+{
+}
+
+/// CppSeparate IntType ctm_read_fixed_block_tiles(StringType)
+/// Reads fixed CTM replacements from the supplied extracted pack and returns an owned map.
+function ctm_read_fixed_block_tiles(asset_directory)
+{
+	return ds_map_create()
+}
+
+/// CppSeparate void ctm_attach_pack(IntType, IntType, IntType, StringType)
+/// Retains the resource pack's CTM declarations and image channels on the supplied atlas sprites.
+function ctm_attach_pack(diffuse, material, normal, asset_directory)
+{
+}
+
+/// CppSeparate void ctm_render_vbuffer(IntType, IntType, IntType, IntType)
+/// Draws the shared scenery buffer with the selected resource pack's connected texture tiles.
+function ctm_render_vbuffer(buffer_id, diffuse, material, normal)
+{
+	vbuffer_render(buffer_id)
+}
+
+/// CppSeparate void builder_add_face(Scope<obj_builder_thread>, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, RealType, VarType, BoolType renderBackFace = false, IntType direction = -1)
+/// Emits the supplied quad and optionally appends its reversed winding.
 function builder_add_face()
 {
 	builder_add_triangle(
